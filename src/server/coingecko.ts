@@ -90,12 +90,36 @@ function buildEndpoint(path: string, params: Query = {}): string {
   return url.toString();
 }
 
+const MAX_CG_IN_FLIGHT = 4;
+let cgInFlight = 0;
+const cgWaiters: (() => void)[] = [];
+
+async function withCoinGeckoSlot<T>(fn: () => Promise<T>): Promise<T> {
+  while (cgInFlight >= MAX_CG_IN_FLIGHT) {
+    await new Promise<void>((resolve) => cgWaiters.push(resolve));
+  }
+  cgInFlight++;
+  try {
+    return await fn();
+  } finally {
+    cgInFlight--;
+    cgWaiters.shift()?.();
+  }
+}
+
 async function requestCoinGecko(endpoint: string): Promise<Response> {
   const key = process.env.COINGECKO_API_KEY?.trim();
   if (!key) throw new Error("COINGECKO_API_KEY is required for CoinGecko Pro requests");
 
   for (let attempt = 0; ; attempt++) {
-    const response = await request(endpoint, { headers: { "x-cg-pro-api-key": key } });
+    let response: Response;
+    try {
+      response = await withCoinGeckoSlot(() => request(endpoint, { headers: { "x-cg-pro-api-key": key } }));
+    } catch (error) {
+      if (attempt === 3) throw error;
+      await delay(250 * 2 ** attempt);
+      continue;
+    }
     const retryable = response.status === 429 || response.status >= 500;
     if (!retryable || attempt === 3) return response;
 

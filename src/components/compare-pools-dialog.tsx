@@ -108,7 +108,7 @@ export function ComparePoolsDialog() {
                   placeholder="Any Solana token mint"
                   spellCheck={false}
                   autoComplete="off"
-                  className="h-11 min-w-0 flex-1 rounded-full bg-field px-4 font-mono text-[13px] text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)] outline-none placeholder:font-sans placeholder:text-[15px] placeholder:text-muted focus:shadow-[inset_0_0_0_1px_var(--color-lilac)] sm:h-10"
+                  className="h-11 min-w-0 flex-1 rounded-full bg-field px-4 font-mono text-[13px] text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)] outline-none placeholder:font-sans placeholder:text-[15px] placeholder:text-muted focus:shadow-[inset_0_0_0_2px_var(--color-lilac)] sm:h-10"
                 />
                 <button type="submit" className={buttonClass.glass} disabled={state.status === "loading" || !mint.trim()}>
                   Compare

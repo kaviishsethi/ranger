@@ -57,9 +57,12 @@ body {
   color: var(--color-ink);
 }
 
-:focus-visible {
-  outline: 2px solid var(--color-lilac);
-  outline-offset: 2px;
+/* In the base layer so component utilities (inset offsets on tabs and rows, none on popups) can override it. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-lilac);
+    outline-offset: 2px;
+  }
 }
 
 /* Every figure lines up. */

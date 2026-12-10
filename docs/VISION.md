@@ -39,8 +39,12 @@ An autonomous agent that manages Meteora DLMM positions, for crypto pairs and to
 - **Receipts.** Every action records the exact data behind it (endpoint, timestamp, values) and a one-line reason. The dashboard is a timeline of those receipts.
 - **Scorecard.** Fees earned against impermanent loss and swap costs, compared with simply holding and with a static range that is never touched.
 
-Keep the dashboard minimal: Positions, Receipts and Scorecard, nothing else. The visual direction is a calm, light
-editorial financial layout inspired by Mercury (canvas in `taste/mercury/`).
+Keep the dashboard minimal: Positions, Receipts and Scorecard, nothing else. The visual direction is a calm, nocturnal
+financial layout extracted from Mercury (canvas in `taste/mercury/`): an indigo-black `#171721` ground, `#ededf3` ink at
+light odd weights, the amber `#F0A830` Stillwatch watch line as the brand color, and one blue `#5266eb` reserved for the
+single primary action. The mark ships as `public/logo.svg` for light contexts, `public/logo-dark.svg` for dark
+contexts, an adaptive `public/favicon.svg`, and inline SVG in the dashboard header. Palette and contrast are in
+[BRAND.md](BRAND.md#colors).
 
 ## 4. Proving it acts reliably
 

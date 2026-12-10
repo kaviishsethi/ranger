@@ -5,7 +5,7 @@ import { ArrowUpRight, Lock } from "lucide-react";
 import { useState } from "react";
 import { pct, price, usd, utc } from "@/lib/format";
 import { ComparePoolsDialog } from "./compare-pools-dialog";
-import type { Position } from "./types";
+import type { Overview, Position } from "./types";
 import { chipClass, StatusPill, Tag, type Tone } from "./ui";
 
 type Filter = "all" | "crypto" | "stocks" | "pro" | "dead";
@@ -22,7 +22,7 @@ export const statusMeta: Record<Position["status"], { label: string; tone: Tone;
   active: { label: "Active", tone: "green", idle: "" },
   parked: { label: "Parked · Weekend", tone: "amber", idle: "Parked in idle tokens until the Monday open settles." },
   exited: { label: "Exited · Danger", tone: "coral", idle: "Withdrawn after a danger signal. Waiting out the cooldown." },
-  idle: { label: "Idle", tone: "neutral", idle: "No position open yet." },
+  idle: { label: "Idle", tone: "neutral", idle: "No position open. Run check to evaluate an entry." },
   blocked: { label: "Entry blocked", tone: "hollow", idle: "Entry blocked by policy on the last check." },
 };
 
@@ -33,8 +33,20 @@ const categoryLabel: Record<Position["category"], string> = {
   dead: "Dead pool",
 };
 
-export function PositionsView({ positions, onOpenReceipts }: {
+type Session = Overview["marketSession"]["session"];
+
+/** Stock entries are held through the weekend or holiday gap (the engine's park rule), so say so instead of the generic idle line. */
+function idleText(p: Position, session: Session) {
+  const gap = session === "closed_weekend" || session === "closed_holiday";
+  if (p.status === "idle" && p.assetClass === "tokenized_stock" && gap) {
+    return "No position. Stock entries wait out the market gap until the next NYSE open settles.";
+  }
+  return statusMeta[p.status].idle;
+}
+
+export function PositionsView({ positions, session, onOpenReceipts }: {
   positions: Position[];
+  session: Session;
   onOpenReceipts: (poolAddress: string) => void;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
@@ -72,7 +84,7 @@ export function PositionsView({ positions, onOpenReceipts }: {
       <ul className="flex flex-col rounded-[12px] bg-panel p-1.5 shadow-[inset_0_0_0_1px_var(--color-line)]">
         {shown.map((p, index) => (
           <li key={p.address} className={clsx(index > 0 && "border-t border-line")}>
-            <PositionRow position={p} onOpenReceipts={onOpenReceipts} />
+            <PositionRow position={p} idle={idleText(p, session)} onOpenReceipts={onOpenReceipts} />
           </li>
         ))}
         {shown.length === 0 && <li className="px-4 py-6 text-[15px] text-muted">No pools in this group.</li>}
@@ -81,7 +93,7 @@ export function PositionsView({ positions, onOpenReceipts }: {
   );
 }
 
-function PositionRow({ position: p, onOpenReceipts }: { position: Position; onOpenReceipts: (pool: string) => void }) {
+function PositionRow({ position: p, idle, onOpenReceipts }: { position: Position; idle: string; onOpenReceipts: (pool: string) => void }) {
   const meta = statusMeta[p.status];
   const quote = p.tokenY.symbol;
   const stock = p.assetClass === "tokenized_stock";
@@ -107,7 +119,7 @@ function PositionRow({ position: p, onOpenReceipts }: { position: Position; onOp
       </div>
 
       {/* Range strip */}
-      <RangeStrip position={p} idleText={meta.idle} />
+      <RangeStrip position={p} idleText={idle} />
 
       {/* Figures */}
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[14px] lg:grid-cols-1 lg:gap-y-1.5">

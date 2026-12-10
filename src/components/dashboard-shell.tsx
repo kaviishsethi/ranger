@@ -62,14 +62,22 @@ export function DashboardShell(props: {
     const work = fetchJson<RunResult>("/api/agent/run", { method: "POST", body: JSON.stringify({ mode }) });
     toast.promise(work, {
       loading: mode === "simulate" ? "Checking 11 pools against live data…" : "Building unsigned transactions…",
-      success: (result) => ({
-        message: `Checked ${result.evaluated} of ${result.poolCount} pools · ${result.receipts.length} ` +
-          `${result.receipts.length === 1 ? "receipt" : "receipts"}`,
-        description: [
-          mode === "propose" ? "Unsigned proposals attached to each receipt." : "Virtual positions only; nothing was signed.",
-          result.errors.length ? `${result.errors.length} pool${result.errors.length === 1 ? "" : "s"} failed: ${result.errors[0].message}` : "",
-        ].filter(Boolean).join(" "),
-      }),
+      success: (result) => {
+        // Simulate skips pools already evaluated on the current hourly bar; say so rather than "Checked 0 of 11".
+        const sameBar = result.poolCount - result.evaluated - result.errors.length;
+        const failed = result.errors.length;
+        return {
+          message: result.evaluated === 0 && sameBar > 0
+            ? "No new hourly bar since the last check"
+            : `Checked ${result.evaluated} of ${result.poolCount} pools · ${result.receipts.length} ` +
+              `${result.receipts.length === 1 ? "receipt" : "receipts"}`,
+          description: [
+            sameBar > 0 ? `${sameBar} pool${sameBar === 1 ? " was" : "s were"} already evaluated on this bar; prices refreshed.` : "",
+            mode === "propose" ? "Unsigned proposals attached to each receipt." : "Virtual positions only; nothing was signed.",
+            failed ? `${failed} pool${failed === 1 ? "" : "s"} failed: ${result.errors[0].message}` : "",
+          ].filter(Boolean).join(" "),
+        };
+      },
       error: (error: Error) => ({ message: "Check failed", description: error.message }),
     });
     try {
@@ -91,7 +99,9 @@ export function DashboardShell(props: {
   function openReceiptsFor(poolAddress: string) {
     setReceiptsPool(poolAddress);
     setView("receipts");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    // CSS scroll-behavior does not reach a scripted smooth scroll, so reduced motion is checked here.
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: still ? "auto" : "smooth" });
   }
 
   const session = sessionPill[overview.marketSession.session];
@@ -191,7 +201,7 @@ export function DashboardShell(props: {
 
       <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 pt-6 pb-16 sm:px-6 sm:pt-8">
         <Tabs.Panel value="positions" keepMounted className="rise outline-none data-hidden:hidden">
-          <PositionsView positions={positions.positions} onOpenReceipts={openReceiptsFor} />
+          <PositionsView positions={positions.positions} session={overview.marketSession.session} onOpenReceipts={openReceiptsFor} />
         </Tabs.Panel>
         <Tabs.Panel value="receipts" keepMounted className="rise outline-none data-hidden:hidden">
           <ReceiptsView

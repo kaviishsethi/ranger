@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Stillwatch</title>
+  <!-- Dark surfaces only (the #171721 dashboard ground, GitHub dark), whatever the OS theme.
+       Same paths as logo.svg; colors are presentation attributes, so page CSS on .ink / .accent
+       still overrides them and no global <style> leaks into the page. -->
+  <path class="ink" color="#ededf3" fill="currentColor" d="M12 8h32v4h-28v12h-4zM48 40h4v16h-32v-4h28z"/>
+  <path class="accent" color="#F0A830" fill="currentColor" d="M4 36h4v8h-4zM12 36h16v-16h24v8h-16v16h-24zM56 20h4v8h-4z"/>
+</svg>

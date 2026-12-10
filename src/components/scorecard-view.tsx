@@ -7,7 +7,7 @@ import { humanize, integer, isoDay, pct, tone, usd } from "@/lib/format";
 import { EquityChart, series } from "./equity-chart";
 import { OutcomeBadge } from "./receipt-meta";
 import type { AuditEntry, Scorecard, WeekendAggregate } from "./types";
-import { CoinGeckoCredit, Eyebrow, Panel, Tag } from "./ui";
+import { Eyebrow, Panel, Tag } from "./ui";
 
 const Money = ({ value, className }: { value: number; className?: string }) => (
   <span className={clsx("num", tone(value), className)}>{usd(value, { signed: true })}</span>
@@ -78,13 +78,9 @@ export function ScorecardView({ scorecard }: { scorecard: Scorecard }) {
             {scorecard.assumptions.map((line) => <li key={line}>{line}</li>)}
           </ol>
         </Details>
-        <div className="mt-5 flex flex-col gap-1">
-          <CoinGeckoCredit extra={<> · Pool fees and TVL from the Meteora DLMM API · NYSE reference bars from Yahoo Finance</>} />
-          <p className="m-0 text-[12px] tracking-[0.02em] text-muted">
-            Snapshot {scorecard.snapshot.version} · manifest sha256 <span className="font-mono break-all">{scorecard.snapshot.manifestSha256}</span>
-            {scorecard.validationPassed ? " · validation passed" : " · validation failed"}
-          </p>
-        </div>
+        <p className="mt-5 mb-0 text-[12px] leading-[1.5] tracking-[0.02em] text-muted">
+          Full manifest sha256 <span className="font-mono break-all">{scorecard.snapshot.manifestSha256}</span>
+        </p>
       </section>
     </div>
   );
@@ -132,7 +128,7 @@ function EquitySection({ scorecard }: { scorecard: Scorecard }) {
             <select
               value={address}
               onChange={(event) => setAddress(event.target.value)}
-              className="h-11 cursor-pointer appearance-none rounded-full bg-glass pr-10 pl-4 text-[14px] font-[420] text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)] transition-colors duration-300 ease-calm outline-none hover:bg-glass-hover focus-visible:outline-2 focus-visible:outline-lilac sm:h-10"
+              className="h-11 cursor-pointer appearance-none rounded-full bg-glass pr-10 pl-4 text-[14px] font-[420] text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)] transition-colors duration-300 ease-calm hover:bg-glass-hover sm:h-10"
             >
               {scorecard.pools.map((p) => <option key={p.pool.address} value={p.pool.address}>{p.pool.name}</option>)}
             </select>
@@ -255,7 +251,7 @@ function WeekendSection({ weekend }: { weekend: Scorecard["weekendGapReport"] })
   const launched = new Map(weekend.historyDisclosure.pools.map((p) => [p.name, p]));
   return (
     <section>
-      <H2 sub="From Friday’s regular close to Monday’s open, xStock pools keep trading on thin liquidity while the reference market is shut. Each window runs from the close − 60 min − 1 h to the next open + 30 min.">
+      <H2 sub="From Friday’s regular close to Monday’s open, xStock pools keep trading on thin liquidity while the reference market is shut. Each window runs from 60 min before the close to 30 min after the next open.">
         Tokenized-stock weekend gaps
       </H2>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

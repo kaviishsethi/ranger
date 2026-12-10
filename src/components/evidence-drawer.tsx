@@ -138,11 +138,11 @@ function EvidenceBody({ receipt: r }: { receipt: Receipt }) {
               <span className="num font-mono text-[11.5px] text-muted">fetched {item.fetchedAt}</span>
               <dl className="m-0 grid grid-cols-1 gap-x-4 sm:grid-cols-2">
                 {Object.entries(item.values).map(([key, value]) => {
-                  // Prose values (fee sources, notes) take a full row instead of wrapping in a half-width cell.
-                  const long = typeof value === "string" && value.length > 16;
+                  // Prose and long figures (fee sources, 19-digit ratios) take a full row instead of wrapping in a half-width cell.
+                  const long = value !== null && String(value).length > 16;
                   return (
-                    <div key={key} className={clsx("flex gap-3 border-t border-line py-1.5 text-[13px]", long ? "flex-col gap-0.5 sm:col-span-2" : "items-baseline justify-between")}>
-                      <dt className="truncate text-muted">{key}</dt>
+                    <div key={key} className={clsx("flex border-t border-line py-1.5 text-[13px]", long ? "flex-col gap-0.5 sm:col-span-2" : "items-baseline justify-between gap-3")}>
+                      <dt className="shrink-0 text-muted">{key}</dt>
                       <dd className={clsx("num m-0 min-w-0 font-mono text-[12.5px] break-words text-ink", !long && "text-right")}>{formatValue(value)}</dd>
                     </div>
                   );
@@ -229,7 +229,7 @@ function MemoSection({ memo, txHash }: { memo: string; txHash?: string }) {
           placeholder="Tx signature (optional)"
           spellCheck={false}
           autoComplete="off"
-          className="h-11 min-w-0 flex-1 rounded-full bg-field px-4 font-mono text-[12.5px] text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)] outline-none placeholder:font-sans placeholder:text-[14px] placeholder:text-muted focus:shadow-[inset_0_0_0_1px_var(--color-lilac)] sm:h-10"
+          className="h-11 min-w-0 flex-1 rounded-full bg-field px-4 font-mono text-[12.5px] text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)] outline-none placeholder:font-sans placeholder:text-[14px] placeholder:text-muted focus:shadow-[inset_0_0_0_2px_var(--color-lilac)] sm:h-10"
         />
         <button type="submit" className={buttonClass.glass} disabled={state.status === "loading"}>
           {state.status === "loading" ? "Verifying…" : signature.trim() ? "Verify onchain" : "Parse memo"}

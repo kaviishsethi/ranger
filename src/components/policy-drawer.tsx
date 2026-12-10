@@ -213,7 +213,7 @@ function NumberRow({ id, label, unit, value, step, onChange }: {
   return (
     <div className="flex items-center justify-between gap-4 border-t border-line py-2 first-of-type:border-t-0">
       <label htmlFor={id} className="text-[14.5px] text-ink-soft">{label}</label>
-      <div className="flex h-11 w-[150px] shrink-0 items-center gap-1.5 rounded-full bg-field px-4 shadow-[inset_0_0_0_1px_var(--color-line-strong)] focus-within:shadow-[inset_0_0_0_1px_var(--color-lilac)] sm:h-10">
+      <div className="flex h-11 w-[150px] shrink-0 items-center gap-1.5 rounded-full bg-field px-4 shadow-[inset_0_0_0_1px_var(--color-line-strong)] focus-within:shadow-[inset_0_0_0_2px_var(--color-lilac)] sm:h-10">
         {prefix && <span className="text-[14px] text-muted">$</span>}
         <input
           id={id}

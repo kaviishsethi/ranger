@@ -62,6 +62,14 @@ describe("CoinGecko Pro", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it("retries transient network timeouts and failures", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("timeout"));
+    fetchMock.mockResolvedValueOnce(ohlcvResponse([]));
+
+    await expect(fetchPoolOhlcv("pool", "hour")).resolves.toMatchObject({ data: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   function ohlcvResponse(rows: number[][]): Response {
     return Response.json({ data: { attributes: { ohlcv_list: rows } } });
   }

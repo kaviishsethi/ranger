@@ -100,7 +100,7 @@ export function ReceiptsView({ initial, pools, pool, onPoolChange, refreshKey }:
             <select
               value={pool ?? ""}
               onChange={(event) => { onPoolChange(event.target.value || null); setLimit(PAGE); }}
-              className="h-11 cursor-pointer appearance-none rounded-full bg-glass pr-10 pl-4 text-[14px] font-[420] text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)] transition-colors duration-300 ease-calm outline-none hover:bg-glass-hover focus-visible:outline-2 focus-visible:outline-lilac sm:h-10"
+              className="h-11 cursor-pointer appearance-none rounded-full bg-glass pr-10 pl-4 text-[14px] font-[420] text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)] transition-colors duration-300 ease-calm hover:bg-glass-hover sm:h-10"
             >
               <option value="">All pools</option>
               {pools.map((p) => <option key={p.address} value={p.address}>{p.name}</option>)}

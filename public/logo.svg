@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Stillwatch</title>
+  <!-- Light surfaces only (paper #F4F1EA or white), whatever the OS theme. Colors are
+       presentation attributes, so inlined page CSS on .ink / .accent overrides them
+       without a global <style> leaking into the page. -->
+  <!-- range brackets, staggered: upper rail left-aligned with a downward return,
+       lower rail right-aligned with an upward return -->
+  <path class="ink" color="#15202B" fill="currentColor" d="M12 8h32v4h-28v12h-4zM48 40h4v16h-32v-4h28z"/>
+  <!-- watch line: one dash outside each bracket (market closed), solid inside with
+       a single step on the 28..36 axis (the gap at the open, and the recenter) -->
+  <path class="accent" color="#A44908" fill="currentColor" d="M4 36h4v8h-4zM12 36h16v-16h24v8h-16v16h-24zM56 20h4v8h-4z"/>
+</svg>

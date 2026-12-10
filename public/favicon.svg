@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Stillwatch</title>
+  <style>
+    .ink { color: #15202B }
+    .accent { color: #A44908 }
+    @media (prefers-color-scheme: dark) {
+      .ink { color: #F4F1EA }
+      .accent { color: #F0A830 }
+    }
+  </style>
+  <path class="ink" fill="currentColor" d="M12 8h32v4h-28v12h-4zM48 40h4v16h-32v-4h28z"/>
+  <path class="accent" fill="currentColor" d="M4 36h4v8h-4zM12 36h16v-16h24v8h-16v16h-24zM56 20h4v8h-4z"/>
+</svg>

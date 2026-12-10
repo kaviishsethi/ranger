@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <title>Tidewall</title>
+  <!-- stepped breakwater, seaward face left -->
+  <path d="M6 56V46H16V36H26V16H34V56Z" fill="#15202B"/>
+  <!-- price bins held level behind the wall -->
+  <path d="M38 24h20v8H38zM38 36h20v8H38zM38 48h20v8H38z" fill="#12807A"/>
+</svg>

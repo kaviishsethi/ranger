@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Gimbal</title>
+  <style>
+    .ink { color: #15202B }
+    .accent { color: #D8462B }
+    @media (prefers-color-scheme: dark) {
+      .ink { color: #F4F1EA }
+      .accent { color: #EE5B3E }
+    }
+  </style>
+  <!-- slot the inner ring opens around the level element: 4 units clear of it on every side -->
+  <mask id="gimbal-band-slot" maskUnits="userSpaceOnUse">
+    <rect width="64" height="64" fill="#fff"/>
+    <rect x="16" y="24" width="32" height="16"/>
+  </mask>
+  <g class="ink">
+    <!-- outer ring: edges land on 4 and 60 -->
+    <circle cx="32" cy="32" r="26" fill="none" stroke="currentColor" stroke-width="4"/>
+    <!-- inner ring tilted 20 deg; its far edge stays 8 units inside the outer ring -->
+    <g mask="url(#gimbal-band-slot)">
+      <ellipse transform="rotate(20 32 32)" cx="32" cy="32" rx="12" ry="14" fill="none" stroke="currentColor" stroke-width="4"/>
+    </g>
+    <!-- pivot pins on the tilted axis, bridging the 8-unit gap -->
+    <path transform="rotate(20 32 32)" d="M28 6h8v12h-8zM28 46h8v12h-8z" fill="currentColor"/>
+  </g>
+  <!-- the level band: never rotates -->
+  <rect class="accent" x="20" y="28" width="24" height="8" fill="currentColor"/>
+</svg>

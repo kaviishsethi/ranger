@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <title>Gimbal</title>
+  <!-- outer ring -->
+  <circle cx="32" cy="32" r="27" stroke="#15202B" stroke-width="4"/>
+  <!-- inner ring -->
+  <circle cx="32" cy="32" r="17" stroke="#15202B" stroke-width="4"/>
+  <!-- pivot pins on the vertical axis -->
+  <path d="M30 6h4v8h-4zM30 50h4v8h-4z" fill="#15202B"/>
+  <!-- the level band the gimbal holds -->
+  <rect x="22" y="29" width="20" height="6" fill="#D8462B"/>
+</svg>

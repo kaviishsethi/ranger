@@ -1,0 +1,52 @@
+{
+  "name": "ranger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "data:fetch": "tsx scripts/fetch-snapshot.ts",
+    "data:validate": "tsx scripts/validate-snapshot.ts",
+    "replay:run": "tsx scripts/run-replay.ts",
+    "agent:run": "tsx scripts/run-agent.ts",
+    "privy:setup": "tsx scripts/privy-setup.ts"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@meteora-ag/dlmm": "^1.9.14",
+    "@meteora-ag/dlmm-pro-sdk": "^0.1.4",
+    "@privy-io/node": "^0.43.0",
+    "@solana/spl-token": "^0.4.15",
+    "@solana/web3.js": "^1.99.0",
+    "@tailwindcss/postcss": "^4.3.5",
+    "bn.js": "^5.2.5",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.89.0",
+    "motion": "^15.0.2",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3",
+    "sonner": "^2.0.8",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "@types/bn.js": "^5.2.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

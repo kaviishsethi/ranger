@@ -1,7 +1,8 @@
-# Ranger: vision and path
+# Stillwatch: vision and path
 
-Updated December 10, 2026. "Ranger" is a working name. This file is the source of truth for what we are building and
-why. Change it when a decision changes.
+Updated December 10, 2026. The product is **Stillwatch**. "Ranger" was the working name, and the project folder stays
+`ranger`. Name, mark and colors are in [BRAND.md](BRAND.md). This file is the source of truth for what we are building
+and why. Change it when a decision changes.
 
 > **One line:** an agent that keeps your Meteora liquidity in range, including tokenized-stock pools that trade while
 > Wall Street sleeps.
@@ -38,7 +39,8 @@ An autonomous agent that manages Meteora DLMM positions, for crypto pairs and to
 - **Receipts.** Every action records the exact data behind it (endpoint, timestamp, values) and a one-line reason. The dashboard is a timeline of those receipts.
 - **Scorecard.** Fees earned against impermanent loss and swap costs, compared with simply holding and with a static range that is never touched.
 
-Keep the dashboard minimal: the positions, the receipts timeline and the scorecard.
+Keep the dashboard minimal: Positions, Receipts and Scorecard, nothing else. The visual direction is a calm, light
+editorial financial layout inspired by Mercury (canvas in `taste/mercury/`).
 
 ## 4. Proving it acts reliably
 
@@ -51,12 +53,14 @@ Replay the agent over real pool history from CoinGecko (pool OHLCV, trades and l
 ## 5. How we use CoinGecko
 
 - **Pool data and OHLCV** for volatility and range sizing.
-- **Pool trades** and **liquidity events** (add and remove, Analyst plan) for danger signals.
+- **Pool trades** and **liquidity events** (add and remove) for danger signals. Liquidity events exist for DLMM Pro
+  pools only, not classic DLMM (see §9).
 - **A token's top pools** to find and compare Meteora pools.
 - **Tokenized-stock and RWA data** for the stock leg.
 - **Coin Insights**, optionally, to explain sharp moves in a receipt.
 
-A reference price for the underlying stock may need another source, such as Pyth's equity feeds, which also serve as an independent onchain check. Confirm exact endpoints, history depth and plan limits before building.
+The stock's reference price comes from outside CoinGecko (see §7 and §9). Endpoints, history depth and plan limits
+were confirmed live on Dec 10, 2026: see §9.
 
 ## 6. How we use Solana
 
@@ -65,13 +69,49 @@ A reference price for the underlying stock may need another source, such as Pyth
 - **A signer the owner can revoke**, limited to Meteora and Jupiter (Folio's Privy policy pattern is a reference), or a mode where it only proposes and the owner approves.
 - **Receipts written onchain** (a memo or account) so anyone can check the agent's history.
 
-## 7. Stop and ask before building
+## 7. Decisions on open items, and when to stop and ask
 
-- **Eligibility.** Several tokenized-stock issuers, xStocks included, exclude US persons. Check the terms before the agent trades any stock pool from this account. If it can't trade them here, stock pools run in replay or simulation mode and live trading uses crypto pairs. Never work around a restriction.
-- **Reference price outside market hours.** Decide what counts as "the real price" when the market is closed: the last close, or an overnight venue.
+- **Eligibility (hard-coded lock).** Backed Finance's terms for xStocks strictly exclude US persons (confirmed). Until
+  the owner explicitly confirms their jurisdiction, `allowTokenizedStocksLive` is hard-locked to `false`:
+  tokenized-stock pools run in replay and simulation only, and live mode permits crypto pairs only. Stop and ask the
+  owner before changing this. Never work around a restriction.
+- **Reference price outside market hours (resolved).** While US equity markets are closed, the hard anchor is the
+  official last NYSE/Nasdaq regular-session close (16:00 ET, or 13:00 ET on early-close days). Pre- and post-market
+  prints, and Pyth Pro Blue Ocean overnight prices when `PYTH_API_KEY` is set, are recorded as secondary context only.
 
 ## 8. Deliberately left out
 
 - **Pools outside Meteora** for the first version.
 - **Leverage.**
 - **Promised profits.**
+
+## 9. Data and SDK contract checks (Dec 10, 2026)
+
+Live API checks before building. Re-run them if a plan or SDK version changes.
+
+**CoinGecko Pro** (`500 req/min`, `500,000` calls a month):
+
+- `/onchain/networks/solana/pools/{addr}/ohlcv/{day|hour|minute}` works, paging with `before_timestamp` back to pool
+  creation.
+- `/trades` and `/trades/range` work back 365 days.
+- `/liquidity_events` returns HTTP 200 with real add and remove events on `meteora-dlmm-pro` (and `meteora-damm-v2`).
+  On classic `meteora` DLMM it returns HTTP 400: `"Liquidity events are not tracked for this network or DEX."` So the
+  liquidity-exit signal works for DLMM Pro pools only.
+- `pool_fee_percentage` is `null` for `meteora` pools on CoinGecko. Bin step and the dynamic fee settings are read from
+  Meteora's `https://dlmm.datapi.meteora.ag/pools/{addr}` instead.
+- `/rwas/*`, `/tokens/{mint}/pools` and `/insights` all return HTTP 200.
+
+**Equity reference price:**
+
+- Pyth Hermes `/v2/updates/price/latest` returns HTTP 401 without a Pyth Pro API key, and the
+  `benchmarks.pyth.network` TradingView history returns 404.
+- Yahoo Finance v8 chart (`interval=1h`, `includePrePost=true`) returns a full year of regular and extended-hours US
+  equity bars. It is the default source. It is an unofficial endpoint with no SLA, so every receipt names it as the
+  source.
+- Pyth Hermes stays an optional adapter, used when `PYTH_API_KEY` is supplied.
+
+**Meteora SDKs and Jupiter:**
+
+- `@meteora-ag/dlmm` v1.9.14, program `LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo`.
+- `@meteora-ag/dlmm-pro-sdk` v0.1.4, program `dPro1D5wiqnGMH8vMDG23jh35btTHoWdyqXjqkqxe8n`.
+- Jupiter `lite-api.jup.ag/swap/v1/quote` returns HTTP 200.

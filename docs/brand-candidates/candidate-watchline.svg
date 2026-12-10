@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <title>Watchline</title>
+  <!-- upper and lower range brackets -->
+  <path d="M14 22V14H50V22M14 42V50H50V42" stroke="#15202B" stroke-width="4"/>
+  <!-- the watch-line: runs edge to edge, through open and closed sessions -->
+  <path d="M2 32H62" stroke="#E3A23B" stroke-width="4"/>
+</svg>

@@ -1,0 +1,737 @@
+{
+  "version": "v1",
+  "snapshotGeneratedAt": "2026-12-10T19:54:26.453Z",
+  "payloadBytes": 14932076,
+  "passed": true,
+  "unitTolerancePct": 2.5,
+  "minimumMatchPct": 95,
+  "minimumUnitSamples": 24,
+  "outlierThresholdPct": 10,
+  "equities": {
+    "NVDA": {
+      "barCount": 4126,
+      "dateRange": [
+        "2025-12-10T19:30:00.000Z",
+        "2026-12-10T19:54:50.000Z"
+      ]
+    },
+    "TSLA": {
+      "barCount": 4126,
+      "dateRange": [
+        "2025-12-10T19:30:00.000Z",
+        "2026-12-10T19:54:50.000Z"
+      ]
+    },
+    "AMZN": {
+      "barCount": 4126,
+      "dateRange": [
+        "2025-12-10T19:30:00.000Z",
+        "2026-12-10T19:54:50.000Z"
+      ]
+    },
+    "CRCL": {
+      "barCount": 4146,
+      "dateRange": [
+        "2025-12-10T19:30:00.000Z",
+        "2026-12-10T19:54:33.000Z"
+      ]
+    }
+  },
+  "pools": [
+    {
+      "address": "HTvjzsfX3yU6BUodCjZ5vZkUrAxMDTrBs3CJaq43ashR",
+      "name": "SOL / USDC",
+      "usd": {
+        "barCount": 4319,
+        "dateRange": [
+          "2026-06-13T20:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "liquidityEvents": {
+        "supported": false,
+        "status": 400,
+        "eventCount": 0
+      },
+      "latestTradeCount": 300,
+      "sampledTradeWindowCount": 4,
+      "sampledTradeCount": 400
+    },
+    {
+      "address": "BGm1tav58oGcsQJehL9WXBFXF7D27vZsKefj4xJKD5Y",
+      "name": "SOL / USDC (10bp)",
+      "usd": {
+        "barCount": 4319,
+        "dateRange": [
+          "2026-06-13T20:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "liquidityEvents": {
+        "supported": false,
+        "status": 400,
+        "eventCount": 0
+      },
+      "latestTradeCount": 300,
+      "sampledTradeWindowCount": 4,
+      "sampledTradeCount": 400
+    },
+    {
+      "address": "Hz1EtXTGaFEtAWRgRNpDMFV6vnSZtQUY9UqmdM6vfKSS",
+      "name": "cbBTC / SOL",
+      "usd": {
+        "barCount": 4318,
+        "dateRange": [
+          "2026-06-13T20:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "pair": {
+        "barCount": 4318,
+        "dateRange": [
+          "2026-06-13T20:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "liquidityEvents": {
+        "supported": false,
+        "status": 400,
+        "eventCount": 0
+      },
+      "latestTradeCount": 300,
+      "sampledTradeWindowCount": 3,
+      "sampledTradeCount": 300,
+      "unitAudit": {
+        "comparedBars": 4318,
+        "matchingBars": 4318,
+        "matchPct": 100,
+        "medianErrorPct": 0.014922725541732795,
+        "p95ErrorPct": 0.08650328074940594,
+        "maximumErrorPct": 1.4674563956735498,
+        "passed": true
+      }
+    },
+    {
+      "address": "8Xx3VeN92DsZksHs2nXMiJUcR5JBofqmbXqacoeUTj2g",
+      "name": "NVDAx / USDC",
+      "usd": {
+        "barCount": 1265,
+        "dateRange": [
+          "2026-02-18T16:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "liquidityEvents": {
+        "supported": false,
+        "status": 400,
+        "eventCount": 0
+      },
+      "latestTradeCount": 300,
+      "sampledTradeWindowCount": 6,
+      "sampledTradeCount": 600,
+      "spreadAudit": {
+        "comparedBars": 1265,
+        "barsWithoutReference": 0,
+        "outliers": [
+          {
+            "timestamp": "2026-11-23T13:00:00.000Z",
+            "poolCloseUsd": 159.21187091949855,
+            "refCloseUsd": 125.79000091552734,
+            "refBarTimestamp": "2026-11-20T20:30:00.000Z",
+            "spreadPct": 26.569576087701297,
+            "barVolumeUsd": 70395.78344586297,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-11-23T14:00:00.000Z",
+            "poolCloseUsd": 168.38080218358633,
+            "refCloseUsd": 125.79000091552734,
+            "refBarTimestamp": "2026-11-20T20:30:00.000Z",
+            "spreadPct": 33.85865407271942,
+            "barVolumeUsd": 961663.5580981905,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-11-23T15:00:00.000Z",
+            "poolCloseUsd": 168.66993315555405,
+            "refCloseUsd": 125.79000091552734,
+            "refBarTimestamp": "2026-11-20T20:30:00.000Z",
+            "spreadPct": 34.08850618327142,
+            "barVolumeUsd": 1692674.779947568,
+            "classification": "price dislocation"
+          }
+        ]
+      }
+    },
+    {
+      "address": "FCn5zw4gAcfRpQgst5ThFuzBGXbbJ6RocVErgC4vJ9j1",
+      "name": "NVDAx / SOL",
+      "usd": {
+        "barCount": 8032,
+        "dateRange": [
+          "2025-12-10T20:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "pair": {
+        "barCount": 8032,
+        "dateRange": [
+          "2025-12-10T20:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "liquidityEvents": {
+        "supported": false,
+        "status": 400,
+        "eventCount": 0
+      },
+      "latestTradeCount": 300,
+      "sampledTradeWindowCount": 6,
+      "sampledTradeCount": 600,
+      "unitAudit": {
+        "comparedBars": 4091,
+        "matchingBars": 4091,
+        "matchPct": 100,
+        "medianErrorPct": 0.06710299860190894,
+        "p95ErrorPct": 0.33111327943784463,
+        "maximumErrorPct": 1.325725417104473,
+        "passed": true
+      },
+      "spreadAudit": {
+        "comparedBars": 8031,
+        "barsWithoutReference": 1,
+        "outliers": [
+          {
+            "timestamp": "2026-11-23T13:00:00.000Z",
+            "poolCloseUsd": 159.5818214602479,
+            "refCloseUsd": 125.79000091552734,
+            "refBarTimestamp": "2026-11-20T20:30:00.000Z",
+            "spreadPct": 26.86367779535437,
+            "barVolumeUsd": 104705.75435432074,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-11-23T14:00:00.000Z",
+            "poolCloseUsd": 168.71993869635932,
+            "refCloseUsd": 125.79000091552734,
+            "refBarTimestamp": "2026-11-20T20:30:00.000Z",
+            "spreadPct": 34.1282593754499,
+            "barVolumeUsd": 1283424.550606394,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-11-23T15:00:00.000Z",
+            "poolCloseUsd": 168.4304347473642,
+            "refCloseUsd": 125.79000091552734,
+            "refBarTimestamp": "2026-11-20T20:30:00.000Z",
+            "spreadPct": 33.898110757206744,
+            "barVolumeUsd": 473414.72773675696,
+            "classification": "price dislocation"
+          }
+        ]
+      }
+    },
+    {
+      "address": "CHGfdEfKFYDWGPASCsZnpkDzvpLKNEVoAb4UEorPPkGK",
+      "name": "TSLAx / SOL",
+      "usd": {
+        "barCount": 8152,
+        "dateRange": [
+          "2025-12-10T20:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "pair": {
+        "barCount": 8152,
+        "dateRange": [
+          "2025-12-10T20:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "liquidityEvents": {
+        "supported": false,
+        "status": 400,
+        "eventCount": 0
+      },
+      "latestTradeCount": 300,
+      "sampledTradeWindowCount": 6,
+      "sampledTradeCount": 600,
+      "unitAudit": {
+        "comparedBars": 4072,
+        "matchingBars": 4072,
+        "matchPct": 100,
+        "medianErrorPct": 0.07914690333751251,
+        "p95ErrorPct": 0.3493457599100025,
+        "maximumErrorPct": 1.3618747619102312,
+        "passed": true
+      },
+      "spreadAudit": {
+        "comparedBars": 8151,
+        "barsWithoutReference": 1,
+        "outliers": [
+          {
+            "timestamp": "2026-03-03T10:00:00.000Z",
+            "poolCloseUsd": 192.76567359040698,
+            "refCloseUsd": 403.2349853515625,
+            "refBarTimestamp": "2026-03-02T20:30:00.000Z",
+            "spreadPct": -52.19520116233386,
+            "barVolumeUsd": 462.8856722321701,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-07-23T13:00:00.000Z",
+            "poolCloseUsd": 328.28713453945016,
+            "refCloseUsd": 374.0509948730469,
+            "refBarTimestamp": "2026-07-22T19:30:00.000Z",
+            "spreadPct": -12.234658097655638,
+            "barVolumeUsd": 1488.683164468055,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-07-23T14:00:00.000Z",
+            "poolCloseUsd": 324.33310481197043,
+            "refCloseUsd": 374.0509948730469,
+            "refBarTimestamp": "2026-07-22T19:30:00.000Z",
+            "spreadPct": -13.291741164316573,
+            "barVolumeUsd": 361.37467764051434,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-11-05T15:00:00.000Z",
+            "poolCloseUsd": 344.1435062268432,
+            "refCloseUsd": 385.29998779296875,
+            "refBarTimestamp": "2026-11-04T20:30:00.000Z",
+            "spreadPct": -10.681672169748403,
+            "barVolumeUsd": 7328.962990068999,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-11-23T14:00:00.000Z",
+            "poolCloseUsd": 387.2091407014215,
+            "refCloseUsd": 346.1499938964844,
+            "refBarTimestamp": "2026-11-20T20:30:00.000Z",
+            "spreadPct": 11.861663304612335,
+            "barVolumeUsd": 9529.075192566324,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-11-23T15:00:00.000Z",
+            "poolCloseUsd": 388.05136254966726,
+            "refCloseUsd": 346.1499938964844,
+            "refBarTimestamp": "2026-11-20T20:30:00.000Z",
+            "spreadPct": 12.104974546298397,
+            "barVolumeUsd": 2869.0782930087516,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-12-07T14:00:00.000Z",
+            "poolCloseUsd": 362.24298853816697,
+            "refCloseUsd": 410.5,
+            "refBarTimestamp": "2026-12-04T20:30:00.000Z",
+            "spreadPct": -11.75566661676809,
+            "barVolumeUsd": 8534.43831685785,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-12-07T15:00:00.000Z",
+            "poolCloseUsd": 368.7291800244236,
+            "refCloseUsd": 410.5,
+            "refBarTimestamp": "2026-12-04T20:30:00.000Z",
+            "spreadPct": -10.17559560915381,
+            "barVolumeUsd": 7064.109936673601,
+            "classification": "price dislocation"
+          }
+        ]
+      }
+    },
+    {
+      "address": "DXAbc6Q3BzfnWbJKVdVyEdLfvMprMNtxb8iz36W2ttZj",
+      "name": "AMZNx / SOL",
+      "usd": {
+        "barCount": 4362,
+        "dateRange": [
+          "2025-12-10T20:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "pair": {
+        "barCount": 4362,
+        "dateRange": [
+          "2025-12-10T20:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "liquidityEvents": {
+        "supported": false,
+        "status": 400,
+        "eventCount": 0
+      },
+      "latestTradeCount": 300,
+      "sampledTradeWindowCount": 6,
+      "sampledTradeCount": 600,
+      "unitAudit": {
+        "comparedBars": 3077,
+        "matchingBars": 3075,
+        "matchPct": 99.93500162495937,
+        "medianErrorPct": 0.09018631287838197,
+        "p95ErrorPct": 0.4463407109216222,
+        "maximumErrorPct": 3.361116162177269,
+        "passed": true
+      },
+      "spreadAudit": {
+        "comparedBars": 4361,
+        "barsWithoutReference": 1,
+        "outliers": [
+          {
+            "timestamp": "2026-11-14T23:00:00.000Z",
+            "poolCloseUsd": 237.2136679100136,
+            "refCloseUsd": 266.6099853515625,
+            "refBarTimestamp": "2026-11-13T20:30:00.000Z",
+            "spreadPct": -11.02596266332101,
+            "barVolumeUsd": 5.344398694968033,
+            "classification": "thin-volume close"
+          }
+        ]
+      }
+    },
+    {
+      "address": "FS86ohSNYHW1B9vQDBVmeN68C5sBmhfCuK1ahE6HZs7",
+      "name": "CRCLx / SOL",
+      "usd": {
+        "barCount": 4840,
+        "dateRange": [
+          "2025-12-10T20:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "pair": {
+        "barCount": 4840,
+        "dateRange": [
+          "2025-12-10T20:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "liquidityEvents": {
+        "supported": false,
+        "status": 400,
+        "eventCount": 0
+      },
+      "latestTradeCount": 70,
+      "sampledTradeWindowCount": 6,
+      "sampledTradeCount": 534,
+      "spreadAudit": {
+        "comparedBars": 4839,
+        "barsWithoutReference": 1,
+        "outliers": [
+          {
+            "timestamp": "2026-02-06T15:00:00.000Z",
+            "poolCloseUsd": 55.722669618643216,
+            "refCloseUsd": 50.2400016784668,
+            "refBarTimestamp": "2026-02-05T20:30:00.000Z",
+            "spreadPct": 10.912953337989894,
+            "barVolumeUsd": 7.610288225056312,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-02-25T11:00:00.000Z",
+            "poolCloseUsd": 69.93660514391462,
+            "refCloseUsd": 61.38999938964844,
+            "refBarTimestamp": "2026-02-24T20:30:00.000Z",
+            "spreadPct": 13.921820881639091,
+            "barVolumeUsd": 17.31647678492935,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-02-25T12:00:00.000Z",
+            "poolCloseUsd": 71.30169610784003,
+            "refCloseUsd": 61.38999938964844,
+            "refBarTimestamp": "2026-02-24T20:30:00.000Z",
+            "spreadPct": 16.14545824521201,
+            "barVolumeUsd": 12.499053983284032,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-02-25T13:00:00.000Z",
+            "poolCloseUsd": 74.08789819462137,
+            "refCloseUsd": 61.38999938964844,
+            "refBarTimestamp": "2026-02-24T20:30:00.000Z",
+            "spreadPct": 20.68398587916267,
+            "barVolumeUsd": 9.83648484899782,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-02-25T14:00:00.000Z",
+            "poolCloseUsd": 73.83326015506788,
+            "refCloseUsd": 61.38999938964844,
+            "refBarTimestamp": "2026-02-24T20:30:00.000Z",
+            "spreadPct": 20.26919838594692,
+            "barVolumeUsd": 27.61097963265511,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-02-25T15:00:00.000Z",
+            "poolCloseUsd": 74.14564345285399,
+            "refCloseUsd": 61.38999938964844,
+            "refBarTimestamp": "2026-02-24T20:30:00.000Z",
+            "spreadPct": 20.778048851644716,
+            "barVolumeUsd": 11.85576351368668,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-03-02T15:00:00.000Z",
+            "poolCloseUsd": 93.83638548181708,
+            "refCloseUsd": 83.4800033569336,
+            "refBarTimestamp": "2026-02-27T20:30:00.000Z",
+            "spreadPct": 12.405823800225457,
+            "barVolumeUsd": 46.527501151046486,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-03-24T14:00:00.000Z",
+            "poolCloseUsd": 103.98456314849275,
+            "refCloseUsd": 126.7300033569336,
+            "refBarTimestamp": "2026-03-23T19:30:00.000Z",
+            "spreadPct": -17.94795202867514,
+            "barVolumeUsd": 691.6932235697172,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-04-14T14:00:00.000Z",
+            "poolCloseUsd": 108.69400269018331,
+            "refCloseUsd": 98.55999755859375,
+            "refBarTimestamp": "2026-04-13T19:30:00.000Z",
+            "spreadPct": 10.282067149570405,
+            "barVolumeUsd": 187.79370569672693,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-05-04T13:00:00.000Z",
+            "poolCloseUsd": 112.27373261049901,
+            "refCloseUsd": 99.88999938964844,
+            "refBarTimestamp": "2026-05-01T19:30:00.000Z",
+            "spreadPct": 12.397370403962471,
+            "barVolumeUsd": 134.18207066369317,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-05-04T14:00:00.000Z",
+            "poolCloseUsd": 115.74976252223743,
+            "refCloseUsd": 99.88999938964844,
+            "refBarTimestamp": "2026-05-01T19:30:00.000Z",
+            "spreadPct": 15.877228180494441,
+            "barVolumeUsd": 58.88821784653337,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-05-11T15:00:00.000Z",
+            "poolCloseUsd": 127.32744024572845,
+            "refCloseUsd": 113.1500015258789,
+            "refBarTimestamp": "2026-05-11T13:30:00.000Z",
+            "spreadPct": 12.529773335095351,
+            "barVolumeUsd": 196.7818774400384,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-06-15T14:00:00.000Z",
+            "poolCloseUsd": 86.50222394243988,
+            "refCloseUsd": 77.80999755859375,
+            "refBarTimestamp": "2026-06-12T19:30:00.000Z",
+            "spreadPct": 11.171091963215352,
+            "barVolumeUsd": 404.2727533749741,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-06-21T11:00:00.000Z",
+            "poolCloseUsd": 55.52159941391961,
+            "refCloseUsd": 80.18000030517578,
+            "refBarTimestamp": "2026-06-18T19:30:00.000Z",
+            "spreadPct": -30.753804935648553,
+            "barVolumeUsd": 0.0000049969439472527655,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-06-30T14:00:00.000Z",
+            "poolCloseUsd": 65.54819519414643,
+            "refCloseUsd": 75.98999786376953,
+            "refBarTimestamp": "2026-06-29T19:30:00.000Z",
+            "spreadPct": -13.741022454484808,
+            "barVolumeUsd": 1667.064022746432,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-07-10T10:00:00.000Z",
+            "poolCloseUsd": 70.13235086287837,
+            "refCloseUsd": 62.970001220703125,
+            "refBarTimestamp": "2026-07-09T19:30:00.000Z",
+            "spreadPct": 11.374225033078812,
+            "barVolumeUsd": 2561.0321987680263,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-07-10T11:00:00.000Z",
+            "poolCloseUsd": 71.14146503552413,
+            "refCloseUsd": 62.970001220703125,
+            "refBarTimestamp": "2026-07-09T19:30:00.000Z",
+            "spreadPct": 12.976756640326093,
+            "barVolumeUsd": 1393.3729329148116,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-07-10T12:00:00.000Z",
+            "poolCloseUsd": 71.1132030792851,
+            "refCloseUsd": 62.970001220703125,
+            "refBarTimestamp": "2026-07-09T19:30:00.000Z",
+            "spreadPct": 12.931875020997573,
+            "barVolumeUsd": 2145.710916053947,
+            "classification": "price dislocation"
+          },
+          {
+            "timestamp": "2026-08-19T14:00:00.000Z",
+            "poolCloseUsd": 79.75681235490892,
+            "refCloseUsd": 71.73999786376953,
+            "refBarTimestamp": "2026-08-18T19:30:00.000Z",
+            "spreadPct": 11.174818413520015,
+            "barVolumeUsd": 52.48958005076486,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-09-03T14:00:00.000Z",
+            "poolCloseUsd": 100.26531964103127,
+            "refCloseUsd": 88.66000366210938,
+            "refBarTimestamp": "2026-09-02T19:30:00.000Z",
+            "spreadPct": 13.08968587814492,
+            "barVolumeUsd": 38.9398480527746,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-11-05T15:00:00.000Z",
+            "poolCloseUsd": 65.5998998986441,
+            "refCloseUsd": 76.12000274658203,
+            "refBarTimestamp": "2026-11-04T20:30:00.000Z",
+            "spreadPct": -13.820418376706268,
+            "barVolumeUsd": 3.347449626997152,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-11-23T13:00:00.000Z",
+            "poolCloseUsd": 52.99327383505338,
+            "refCloseUsd": 47.54499816894531,
+            "refBarTimestamp": "2026-11-20T20:30:00.000Z",
+            "spreadPct": 11.459198392958792,
+            "barVolumeUsd": 9.03604692203228,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-11-23T15:00:00.000Z",
+            "poolCloseUsd": 52.69886218787462,
+            "refCloseUsd": 47.54499816894531,
+            "refBarTimestamp": "2026-11-20T20:30:00.000Z",
+            "spreadPct": 10.839971011494587,
+            "barVolumeUsd": 16.98402127627915,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-12-03T10:00:00.000Z",
+            "poolCloseUsd": 45.20954054777365,
+            "refCloseUsd": 50.380001068115234,
+            "refBarTimestamp": "2026-12-02T20:30:00.000Z",
+            "spreadPct": -10.262922609610447,
+            "barVolumeUsd": 1.1617496622555257,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-12-03T11:00:00.000Z",
+            "poolCloseUsd": 44.22773695891126,
+            "refCloseUsd": 50.380001068115234,
+            "refBarTimestamp": "2026-12-02T20:30:00.000Z",
+            "spreadPct": -12.211718893943523,
+            "barVolumeUsd": 1.0965382824222867,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-12-03T12:00:00.000Z",
+            "poolCloseUsd": 43.47035747690169,
+            "refCloseUsd": 50.380001068115234,
+            "refBarTimestamp": "2026-12-02T20:30:00.000Z",
+            "spreadPct": -13.715052490514058,
+            "barVolumeUsd": 6.372211033508369,
+            "classification": "thin-volume close"
+          },
+          {
+            "timestamp": "2026-12-09T14:00:00.000Z",
+            "poolCloseUsd": 51.118354942601734,
+            "refCloseUsd": 46.400001525878906,
+            "refBarTimestamp": "2026-12-08T20:30:00.000Z",
+            "spreadPct": 10.168864787841091,
+            "barVolumeUsd": 5.346960654456141,
+            "classification": "thin-volume close"
+          }
+        ]
+      }
+    },
+    {
+      "address": "798PWsQs1CHpV61rq8J19MdGWztXYDoB8XfgQgWcHaRY",
+      "name": "MELANIA / TRUMP",
+      "usd": {
+        "barCount": 1062,
+        "dateRange": [
+          "2026-06-02T09:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "pair": {
+        "barCount": 1062,
+        "dateRange": [
+          "2026-06-02T09:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "liquidityEvents": {
+        "supported": false,
+        "status": 400,
+        "eventCount": 0
+      },
+      "latestTradeCount": 53,
+      "sampledTradeWindowCount": 4,
+      "sampledTradeCount": 256
+    },
+    {
+      "address": "FWzg1EHRPniBpHsNvWdZuatCUkEr5ErwHovdMni4qMaS",
+      "name": "SOL / USDC (DLMM Pro #1)",
+      "usd": {
+        "barCount": 132,
+        "dateRange": [
+          "2026-12-05T01:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "liquidityEvents": {
+        "supported": true,
+        "status": 200,
+        "eventCount": 97
+      },
+      "latestTradeCount": 300,
+      "sampledTradeWindowCount": 4,
+      "sampledTradeCount": 400
+    },
+    {
+      "address": "54AtPn5pACV1b8Wb6B7ebkwV8A4RQS5Gos4ci6g9qD12",
+      "name": "SOL / USDC (DLMM Pro #2)",
+      "usd": {
+        "barCount": 64,
+        "dateRange": [
+          "2026-12-07T20:00:00.000Z",
+          "2026-12-10T18:00:00.000Z"
+        ]
+      },
+      "liquidityEvents": {
+        "supported": true,
+        "status": 200,
+        "eventCount": 13
+      },
+      "latestTradeCount": 300,
+      "sampledTradeWindowCount": 2,
+      "sampledTradeCount": 200
+    }
+  ]
+}

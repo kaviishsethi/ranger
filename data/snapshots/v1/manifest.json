@@ -1,0 +1,148 @@
+{
+  "version": "v1",
+  "generatedAt": "2026-12-10T19:54:26.453Z",
+  "totalBytes": 14932076,
+  "poolCount": 11,
+  "files": {
+    "pools/HTvjzsfX3yU6BUodCjZ5vZkUrAxMDTrBs3CJaq43ashR.json": {
+      "bytes": 860009,
+      "sha256": "74e3add8d533a7cb7446057d1f59a9fddf5395181620d5a318c60d6b90b79468",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools/HTvjzsfX3yU6BUodCjZ5vZkUrAxMDTrBs3CJaq43ashR?include=base_token%2Cquote_token%2Cdex",
+      "fetchedAt": "2026-12-10T19:54:27.170Z",
+      "rowCount": 5019
+    },
+    "pools/BGm1tav58oGcsQJehL9WXBFXF7D27vZsKefj4xJKD5Y.json": {
+      "bytes": 860573,
+      "sha256": "730c459b245eb4a56fbb8570a647e5bef3b98cbb25d2a12d8b05501bd029f990",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools/BGm1tav58oGcsQJehL9WXBFXF7D27vZsKefj4xJKD5Y?include=base_token%2Cquote_token%2Cdex",
+      "fetchedAt": "2026-12-10T19:54:29.959Z",
+      "rowCount": 5019
+    },
+    "pools/Hz1EtXTGaFEtAWRgRNpDMFV6vnSZtQUY9UqmdM6vfKSS.json": {
+      "bytes": 1457963,
+      "sha256": "163f8b29951485df77d3d423d4df7586590f43cf6e736812da2866fb47120317",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools/Hz1EtXTGaFEtAWRgRNpDMFV6vnSZtQUY9UqmdM6vfKSS?include=base_token%2Cquote_token%2Cdex",
+      "fetchedAt": "2026-12-10T19:54:31.709Z",
+      "rowCount": 9236
+    },
+    "pools/8Xx3VeN92DsZksHs2nXMiJUcR5JBofqmbXqacoeUTj2g.json": {
+      "bytes": 467953,
+      "sha256": "48e663609d2926ab486b657563ff419f2150f0f4c9429288280bbf873cbf2fdf",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools/8Xx3VeN92DsZksHs2nXMiJUcR5JBofqmbXqacoeUTj2g?include=base_token%2Cquote_token%2Cdex",
+      "fetchedAt": "2026-12-10T19:54:34.109Z",
+      "rowCount": 2165
+    },
+    "pools/FCn5zw4gAcfRpQgst5ThFuzBGXbbJ6RocVErgC4vJ9j1.json": {
+      "bytes": 2673949,
+      "sha256": "572b33ad7707384c1f0445340bc3875057f7cbc89d11dbd588d72654a890c983",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools/FCn5zw4gAcfRpQgst5ThFuzBGXbbJ6RocVErgC4vJ9j1?include=base_token%2Cquote_token%2Cdex",
+      "fetchedAt": "2026-12-10T19:54:36.184Z",
+      "rowCount": 16964
+    },
+    "pools/CHGfdEfKFYDWGPASCsZnpkDzvpLKNEVoAb4UEorPPkGK.json": {
+      "bytes": 2692766,
+      "sha256": "4f91b406bda413c458971bb45e5440e3d44b7852123f115021c08aad78634115",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools/CHGfdEfKFYDWGPASCsZnpkDzvpLKNEVoAb4UEorPPkGK?include=base_token%2Cquote_token%2Cdex",
+      "fetchedAt": "2026-12-10T19:54:38.510Z",
+      "rowCount": 17204
+    },
+    "pools/DXAbc6Q3BzfnWbJKVdVyEdLfvMprMNtxb8iz36W2ttZj.json": {
+      "bytes": 1580727,
+      "sha256": "5cc160a4f37efdb2034c006fa01115f1d0cf2f527bc8de7b1c800a054b774354",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools/DXAbc6Q3BzfnWbJKVdVyEdLfvMprMNtxb8iz36W2ttZj?include=base_token%2Cquote_token%2Cdex",
+      "fetchedAt": "2026-12-10T19:54:40.826Z",
+      "rowCount": 9624
+    },
+    "pools/FS86ohSNYHW1B9vQDBVmeN68C5sBmhfCuK1ahE6HZs7.json": {
+      "bytes": 1632113,
+      "sha256": "09bf45df16452bb0e3b5174f87da4f4d26bcd86b45f5557c3d39144fd1b778e7",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools/FS86ohSNYHW1B9vQDBVmeN68C5sBmhfCuK1ahE6HZs7?include=base_token%2Cquote_token%2Cdex",
+      "fetchedAt": "2026-12-10T19:54:42.901Z",
+      "rowCount": 10284
+    },
+    "pools/798PWsQs1CHpV61rq8J19MdGWztXYDoB8XfgQgWcHaRY.json": {
+      "bytes": 429246,
+      "sha256": "73f1dc09621b872f58baaaeeeea071e59c69c6dd24647490ce2c3c779e2e739a",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools/798PWsQs1CHpV61rq8J19MdGWztXYDoB8XfgQgWcHaRY?include=base_token%2Cquote_token%2Cdex",
+      "fetchedAt": "2026-12-10T19:54:44.825Z",
+      "rowCount": 2433
+    },
+    "pools/FWzg1EHRPniBpHsNvWdZuatCUkEr5ErwHovdMni4qMaS.json": {
+      "bytes": 264066,
+      "sha256": "eda5992148f53ae595f9ef73c4036f449de0d64efd62a5c0d57f2a9ba69e8f5f",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools/FWzg1EHRPniBpHsNvWdZuatCUkEr5ErwHovdMni4qMaS?include=base_token%2Cquote_token%2Cdex",
+      "fetchedAt": "2026-12-10T19:54:46.519Z",
+      "rowCount": 929
+    },
+    "pools/54AtPn5pACV1b8Wb6B7ebkwV8A4RQS5Gos4ci6g9qD12.json": {
+      "bytes": 168911,
+      "sha256": "9ea0722463f31a1f39dda8215269ed39ee0ea37bd3dbac94eb8d7931ff1d38b7",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools/54AtPn5pACV1b8Wb6B7ebkwV8A4RQS5Gos4ci6g9qD12?include=base_token%2Cquote_token%2Cdex",
+      "fetchedAt": "2026-12-10T19:54:48.829Z",
+      "rowCount": 577
+    },
+    "equities/NVDA.json": {
+      "bytes": 459153,
+      "sha256": "7acfb6a100a0dc0372a74bf9c158d5afab6fefaffa27377140d9db5c6215ccba",
+      "endpoint": "https://query1.finance.yahoo.com/v8/finance/chart/NVDA?interval=1h&range=1y&includePrePost=true",
+      "fetchedAt": "2026-12-10T19:54:51.715Z",
+      "rowCount": 4126
+    },
+    "equities/TSLA.json": {
+      "bytes": 453283,
+      "sha256": "915b0f79892e39b049c40557017d7f4bad9e715d5e59eccf2e4cc41e76ed0e5c",
+      "endpoint": "https://query1.finance.yahoo.com/v8/finance/chart/TSLA?interval=1h&range=1y&includePrePost=true",
+      "fetchedAt": "2026-12-10T19:54:51.829Z",
+      "rowCount": 4126
+    },
+    "equities/AMZN.json": {
+      "bytes": 455750,
+      "sha256": "016a70e6fe07c72331b7530925674c04549602a0378a6386955ce5c1d88dead3",
+      "endpoint": "https://query1.finance.yahoo.com/v8/finance/chart/AMZN?interval=1h&range=1y&includePrePost=true",
+      "fetchedAt": "2026-12-10T19:54:51.602Z",
+      "rowCount": 4126
+    },
+    "equities/CRCL.json": {
+      "bytes": 445672,
+      "sha256": "d3d793c5e67025a5208818486040d19d2877637a826357dc1f3029314f565e45",
+      "endpoint": "https://query1.finance.yahoo.com/v8/finance/chart/CRCL?interval=1h&range=1y&includePrePost=true",
+      "fetchedAt": "2026-12-10T19:54:51.953Z",
+      "rowCount": 4146
+    },
+    "rwas/nvidia.json": {
+      "bytes": 6231,
+      "sha256": "4439674bc447837363ec6daac761d7b5ba70241242622e61c845f7382a9b4b6b",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/rwas/nvidia?tokens=true&tokenized_market_data=true",
+      "fetchedAt": "2026-12-10T19:54:50.650Z",
+      "rowCount": 1
+    },
+    "rwas/tesla.json": {
+      "bytes": 5869,
+      "sha256": "10286d81603d9487adc896f5cafc1cf8086916f0de019272bdb07ee5da1add4b",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/rwas/tesla?tokens=true&tokenized_market_data=true",
+      "fetchedAt": "2026-12-10T19:54:50.651Z",
+      "rowCount": 1
+    },
+    "rwas/amazon.json": {
+      "bytes": 5742,
+      "sha256": "316470457c0fc35bc06925a639710a1bda6c86c43a218833dcb58457796364af",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/rwas/amazon?tokens=true&tokenized_market_data=true",
+      "fetchedAt": "2026-12-10T19:54:50.653Z",
+      "rowCount": 1
+    },
+    "rwas/circle-internet-group.json": {
+      "bytes": 5590,
+      "sha256": "e1afb8b0912ca85b75e66536f7c62b860409eb959cce6b79d571d9a25a263d3b",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/rwas/circle-internet-group?tokens=true&tokenized_market_data=true",
+      "fetchedAt": "2026-12-10T19:54:50.629Z",
+      "rowCount": 1
+    },
+    "insights.json": {
+      "bytes": 6510,
+      "sha256": "6d984a3bbdd64b5907c504e772d9d1e02140b5727a70acc4427a78490c99308b",
+      "endpoint": "https://pro-api.coingecko.com/api/v3/insights?per_page=20",
+      "fetchedAt": "2026-12-10T19:54:50.966Z",
+      "rowCount": 20
+    }
+  }
+}

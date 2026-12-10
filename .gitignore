@@ -1,0 +1,10 @@
+.env.local
+.env
+node_modules/
+.next/
+data/runtime/
+*.log
+.DS_Store
+coverage/
+playwright-report/
+test-results/

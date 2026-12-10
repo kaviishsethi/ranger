@@ -87,11 +87,25 @@ export interface MarketSessionState {
   etLabel: string;
 }
 
+export type RunMode = "replay" | "simulate" | "live";
+
 export interface PolicyConfig {
   allowedPoolAddresses: string[];
   maxCapitalPerPoolUsd: number;
   minRebalanceIntervalSec: number;
   maxSwapCostBps: number;
+  volatilityLookbackHours: number;
+  rangeSigmaMultiplier: number;
+  minHalfWidthPct: number;
+  maxHalfWidthPct: number;
+  // Hard compliance lock (docs/VISION.md §7). The literal type means enabling it is a code change, not a config flip.
+  allowTokenizedStocksLive: false;
+  preCloseParkMinutes: number;
+  reopenSettleMinutes: number;
+  maxClosedSpreadPct: number;
+  maxSourceDisagreementPct: number;
+  maxLiquidityOutflowPct: number;
+  minDailyVolumeUsd: number;
 }
 
 export interface PositionState {
@@ -103,13 +117,27 @@ export interface PositionState {
   lastRebalancedAt?: number;
 }
 
+export type AgentActionKind =
+  | "open" | "hold" | "recenter" | "widen_pre_close" | "park_weekend"
+  | "reenter_open" | "exit_danger" | "skip_policy" | "close";
+
 export type AgentAction =
-  | { kind: "hold" }
-  | { kind: "open" | "recenter" | "widen"; lowerBinId: number; upperBinId: number; capitalUsd: number }
-  | { kind: "exit" };
+  | { kind: "hold" | "skip_policy" }
+  | {
+    kind: "open" | "recenter" | "widen_pre_close" | "reenter_open";
+    lowerBinId: number;
+    upperBinId: number;
+    lowerPrice: number;
+    upperPrice: number;
+    capitalUsd: number;
+  }
+  | { kind: "park_weekend" | "exit_danger" | "close"; capitalUsd: number };
 
 export interface EvidenceItem extends SourceProvenance {
   source: "coingecko" | "meteora" | "yahoo_finance" | "pyth";
+  label: string;
+  // Timestamp (Unix seconds) of the data point the values describe.
+  ts: number;
   values: Record<string, string | number | boolean | null>;
 }
 
@@ -120,12 +148,80 @@ export interface AgentReceipt {
   action: AgentAction;
   reason: string;
   evidence: EvidenceItem[];
+  memo: string;
+  equityUsd: number;
   txHash?: string;
+}
+
+/** One completed hourly bar in pair space (price of tokenX in tokenY), with USD context. */
+export interface PairBar extends OhlcvBar {
+  quoteUsd: number;
+  usdClose: number;
+  // True when CoinGecko returned no candle for the hour and the bar carries the previous close.
+  synthetic: boolean;
+}
+
+export interface InsightNote {
+  title: string;
+  relatedCoinIds: string[];
+  postedAt: string;
+}
+
+/** Everything the engine may see at one decision time. Replay and live build the same shape. */
+export interface MarketFrame {
+  pool: PoolDescriptor;
+  mode: RunMode;
+  // Decision time: the end of `bar`, Unix seconds.
+  ts: number;
+  bar: PairBar;
+  // Trailing bars, oldest first, ending with `bar`.
+  history: readonly PairBar[];
+  poolTvlUsd: number;
+  // TVL of the deepest tracked venue holding tokenX, a stand-in for aggregator routing depth (a Jupiter quote when live).
+  routeDepthUsd?: number;
+  fees: {
+    swapFeeRate: number;
+    lpFeeRate: number;
+    // Cost of converting the quote token to or from USDC when it is not USD-pegged (0 for /USDC pools).
+    quoteConversionRate: number;
+    binStep: number;
+    detail: string;
+  };
+  // Liquidity events in the trailing signal window, plus CoinGecko's support status for this DEX.
+  liquidityEvents: { supported: boolean; status: number; events: readonly LiquidityEvent[] } & SourceProvenance;
+  trades: readonly TradeRecord[];
+  equity?: {
+    ticker: string;
+    lastRegularClose: EquityRefBar | null;
+    latestExtended: EquityRefBar | null;
+  } & SourceProvenance;
+  insights: readonly InsightNote[];
+  sources: {
+    ohlcv: SourceProvenance;
+    meteora: SourceProvenance;
+    trades: SourceProvenance;
+    insights?: SourceProvenance;
+  };
 }
 
 export interface WeekendGapWindow {
   closeTs: number;
   openTs: number;
+}
+
+export interface WeekendGapReportRow extends WeekendGapWindow {
+  poolAddress: string;
+  poolName: string;
+  maxWeekendSpreadPct: number | null;
+  mondayGapPct: number | null;
+  poolWindowMovePct: number;
+  agentWindowPnlUsd: number;
+  staticWindowPnlUsd: number;
+  holdWindowPnlUsd: number;
+  gapLossAvoidedUsd: number;
+  feesForegoneUsd: number;
+  agentDeployedAtStart: boolean;
+  agentAction: string;
 }
 
 export interface ReplayPoolResult {
@@ -138,7 +234,7 @@ export interface ReplayPoolResult {
   agentPnlUsd: number;
   holdPnlUsd: number;
   staticRangePnlUsd: number;
-  weekendGaps: WeekendGapWindow[];
+  weekendGaps: WeekendGapReportRow[];
   receipts: AgentReceipt[];
 }
 

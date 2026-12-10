@@ -17,6 +17,11 @@ export const buttonClass = {
     base,
     "size-11 sm:size-10 bg-glass text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)] hover:bg-glass-hover active:bg-glass-press",
   ),
+  /** Glass at the 8px field radius, for actions that sit beside a text field. */
+  field: clsx(
+    base.replace("rounded-full", "rounded-[8px]"),
+    "h-11 px-4 sm:h-10 bg-glass text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)] hover:bg-glass-hover active:bg-glass-press",
+  ),
   link: "cursor-pointer rounded-[2px] text-link underline decoration-1 underline-offset-4 transition-colors duration-300 ease-calm hover:text-lilac",
 };
 
@@ -58,6 +63,26 @@ export function StatusPill({ tone, children, className }: { tone: Tone; children
   );
 }
 
+/** Quiet status: a dot plus a crisp label, no capsule. Used inside rows where a pill would be noise. */
+export function StatusDot({ tone, children, className }: { tone: Tone; children: ReactNode; className?: string }) {
+  return (
+    <span className={clsx("inline-flex shrink-0 items-center gap-2 text-[13.5px] font-[420] whitespace-nowrap text-ink", className)}>
+      <i aria-hidden className={clsx("size-[7px] shrink-0 rounded-full", dot[tone])} />
+      {children}
+    </span>
+  );
+}
+
+/** Hairline text field: 8px radius, lilac ring on focus, placeholder from the field-muted token. */
+export const fieldClass =
+  "h-11 min-w-0 rounded-[8px] bg-field px-3.5 text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)] outline-none " +
+  "transition-shadow duration-200 ease-calm placeholder:text-field-muted focus:shadow-[inset_0_0_0_2px_var(--color-lilac)] sm:h-10";
+
+/** Native select styled as a glass control; the chevron is drawn by the caller. */
+export const selectClass =
+  "h-11 cursor-pointer appearance-none rounded-[8px] bg-glass pr-10 pl-3.5 text-[14px] font-[420] text-ink " +
+  "shadow-[inset_0_0_0_1px_var(--color-line-strong)] transition-colors duration-300 ease-calm hover:bg-glass-hover sm:h-10";
+
 export function Tag({ children, tone = "plain", title }: { children: ReactNode; tone?: "plain" | "lilac" | "amber"; title?: string }) {
   return (
     <span
@@ -98,7 +123,8 @@ export function Panel({ children, className, as: As = "section", ...rest }: {
   );
 }
 
-export function Eyebrow({ children, className }: { children: ReactNode; className?: string }) {
+/** Label for a figure (never above a heading). */
+export function FigureLabel({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={clsx("text-[12px] leading-[1.4] tracking-[0.02em] text-muted", className)}>{children}</div>;
 }
 

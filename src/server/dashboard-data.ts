@@ -176,6 +176,10 @@ export async function getPositions() {
       distanceToEdgePct: currentPrice && lowerPrice !== null && upperPrice !== null
         ? 100 * Math.min(currentPrice - lowerPrice, upperPrice - currentPrice) / currentPrice : null,
       complianceMode,
+      // Capital at entry of the range held now (runtime position, else the replay's last open), for the Positions ledger.
+      deployedUsd: state
+        ? state.status === "active" ? state.position?.entryValueUsd ?? null : null
+        : replayAction && "capitalUsd" in replayAction ? replayAction.capitalUsd : null,
       replayState: { ...replayMarket, status: result.finalStatus, range: replayRange },
       replayStats,
     };

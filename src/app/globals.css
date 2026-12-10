@@ -11,7 +11,10 @@
   --color-field: #363744;
   --color-ink: #ededf3;
   --color-ink-soft: #c3c3cc;
-  --color-muted: #9294ab;
+  /* Secondary text. Clears 4.5:1 on every surface it sits on: ground, raised, panel, a hovered row, field and glass. */
+  --color-muted: #a7a9be;
+  /* Placeholders and unit suffixes inside fields (5.5:1 on #363744). */
+  --color-field-muted: #aeb0c4;
   --color-accent: #5266eb;
   --color-accent-hover: #4154cb;
   --color-accent-press: #3747ad;
@@ -19,7 +22,8 @@
   --color-lilac: #cdddff;
   --color-link: #9cb4e8;
   --color-amber: #f0a830;
-  --color-coral: #e07a7a;
+  /* Loss text. Clears 5.3:1 even on its own 12% tint. */
+  --color-coral: #ec9a9a;
   --color-line: rgba(112, 115, 147, 0.22);
   --color-line-strong: rgba(175, 178, 206, 0.36);
   --ease-calm: cubic-bezier(0, 0, 0.2, 1);
@@ -63,6 +67,83 @@ body {
     outline: 2px solid var(--color-lilac);
     outline-offset: 2px;
   }
+
+  input,
+  textarea,
+  select,
+  button {
+    caret-color: var(--color-ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-field-muted);
+    opacity: 1;
+  }
+
+  a {
+    text-underline-offset: 4px;
+  }
+
+  p,
+  li,
+  dd {
+    text-wrap: pretty;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+/* Visible only when focused: the first stop for keyboard users. */
+.skip-link {
+  position: fixed;
+  top: 10px;
+  left: 12px;
+  z-index: 60;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--color-panel);
+  color: var(--color-ink);
+  font-size: 14px;
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+  translate: 0 calc(-100% - 16px);
+  transition: translate 200ms var(--ease-calm);
+}
+
+.skip-link:focus-visible {
+  translate: 0 0;
+}
+
+/* Indeterminate progress hairline for list refreshes: rows stay fully readable underneath. */
+@keyframes sweep {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 250% 0;
+  }
+}
+
+.progress-line {
+  position: relative;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: var(--color-line);
+}
+
+.progress-line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: var(--color-lilac);
+  animation: sweep 1.1s var(--ease-sheet) infinite;
 }
 
 /* Every figure lines up. */
@@ -89,7 +170,8 @@ body {
 /* Thin, quiet scrollbars inside tables and drawers. */
 .scroll-quiet {
   scrollbar-width: thin;
-  scrollbar-color: rgba(175, 178, 206, 0.28) transparent;
+  /* #7b7e9c holds 3.4:1 against the panel, so the thumb is findable without shouting. */
+  scrollbar-color: #7b7e9c transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -100,5 +182,11 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .progress-line::after {
+    animation: none;
+    width: 100%;
+    opacity: 0.6;
   }
 }

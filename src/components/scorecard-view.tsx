@@ -3,21 +3,23 @@
 import clsx from "clsx";
 import { ChevronDown } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { humanize, integer, isoDay, pct, tone, usd } from "@/lib/format";
-import { EquityChart, series } from "./equity-chart";
-import { OutcomeBadge } from "./receipt-meta";
+import { integer, isoDay, pct, prettyReason, tone, usd } from "@/lib/format";
+import { EquityChart } from "./equity-chart";
+import { actionLabel, OutcomeBadge } from "./receipt-meta";
 import type { AuditEntry, Scorecard, WeekendAggregate } from "./types";
-import { Eyebrow, Panel, Tag } from "./ui";
+import { FigureLabel, Panel, selectClass, Tag } from "./ui";
 
 const Money = ({ value, className }: { value: number; className?: string }) => (
-  <span className={clsx("num", tone(value), className)}>{usd(value, { signed: true })}</span>
+  <span className={clsx("num whitespace-nowrap", tone(value), className)}>{usd(value, { signed: true })}</span>
 );
+
+const Nowrap = ({ children }: { children: ReactNode }) => <span className="whitespace-nowrap">{children}</span>;
 
 function H2({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
   return (
     <div className="mb-4 flex flex-col gap-1">
       <h2 className="m-0 text-[20px] leading-[1.2] font-[480] tracking-[0.02em] text-ink">{children}</h2>
-      {sub && <p className="m-0 max-w-[72ch] text-[14.5px] leading-[1.45] text-ink-soft">{sub}</p>}
+      {sub && <p className="m-0 max-w-[68ch] text-[14.5px] leading-[1.45] text-ink-soft">{sub}</p>}
     </div>
   );
 }
@@ -33,25 +35,25 @@ export function ScorecardView({ scorecard }: { scorecard: Scorecard }) {
   return (
     <div className="flex flex-col gap-12">
       <div className="flex flex-col gap-1">
-        <h1 className="m-0 text-[24px] leading-[1.2] font-[480] tracking-[0.02em] text-ink">Scorecard</h1>
+        <h1 className="m-0 text-[24px] leading-[1.2] font-[480] tracking-[0.01em] text-ink">Scorecard</h1>
         <p className="num m-0 text-[15px] text-ink-soft">
           Replay over real CoinGecko pool history · {pools.length} pools · {usd(startCapitalUsd, { whole: true })} each, marked at the last
           candle · snapshot {scorecard.snapshot.generatedAt.slice(0, 10)}
         </p>
       </div>
 
-      {/* Ledger strip */}
+      {/* Ledger strip: the two edges lead, the absolute figures follow. */}
       <section className={gridStrip("lg:grid-cols-4")} aria-label="Totals across all pools">
-        <LedgerCell label="Agent net" sub={`of ${usd(startTotal, { whole: true })} across ${pools.length} pools`}>
+        <LedgerCell hero label="Edge vs 50/50 hold" sub={<><Nowrap>Agent {usd(agent, { whole: true })}</Nowrap> · <Nowrap>hold {usd(hold, { whole: true })}</Nowrap></>}>
+          <Money value={agent - hold} />
+        </LedgerCell>
+        <LedgerCell hero label="Edge vs static ±10% range" sub={<>Static range <Nowrap>{usd(staticRange, { whole: true })}</Nowrap></>}>
+          <Money value={agent - staticRange} />
+        </LedgerCell>
+        <LedgerCell label="Agent net" sub={`on ${usd(startTotal, { whole: true })} across ${pools.length} pools`}>
           <Money value={agent} />
         </LedgerCell>
-        <LedgerCell label="50/50 hold" sub={<>Agent {usd(agent - hold, { signed: true })} vs hold</>}>
-          <Money value={hold} />
-        </LedgerCell>
-        <LedgerCell label="Static ±10% range" sub={<>Agent {usd(agent - staticRange, { signed: true })} vs static</>}>
-          <Money value={staticRange} />
-        </LedgerCell>
-        <LedgerCell label="Fees / IL / Swap costs" sub="What the agent earned and paid, all pools">
+        <LedgerCell label="Fees · IL · swap costs" sub="What the agent earned and paid">
           <dl className="m-0 flex flex-col gap-0.5 text-[15px] leading-[1.35] tracking-normal">
             {([["Fees", sum((p) => p.feesUsd)], ["IL", sum((p) => p.impermanentLossUsd)], ["Swap", -sum((p) => p.swapCostsUsd)]] as const).map(([label, value]) => (
               <div key={label} className="flex items-baseline justify-between gap-3">
@@ -70,11 +72,11 @@ export function ScorecardView({ scorecard }: { scorecard: Scorecard }) {
 
       <section>
         <H2>Method and data notes</H2>
-        <ul className="m-0 flex max-w-[80ch] flex-col gap-2 pl-5 text-[14.5px] leading-[1.5] text-ink-soft marker:text-muted">
+        <ul className="m-0 flex max-w-[68ch] flex-col gap-2 pl-5 text-[14.5px] leading-[1.5] text-ink-soft marker:text-muted">
           {scorecard.dataNotes.map((note) => <li key={note}>{note}</li>)}
         </ul>
         <Details summary={`Replay assumptions (${scorecard.assumptions.length})`}>
-          <ol className="m-0 flex max-w-[80ch] flex-col gap-2 pl-5 text-[14px] leading-[1.5] text-ink-soft marker:text-muted">
+          <ol className="m-0 flex max-w-[68ch] flex-col gap-2 pl-5 text-[14px] leading-[1.5] text-ink-soft marker:text-muted">
             {scorecard.assumptions.map((line) => <li key={line}>{line}</li>)}
           </ol>
         </Details>
@@ -90,12 +92,12 @@ export function ScorecardView({ scorecard }: { scorecard: Scorecard }) {
 const gridStrip = (cols: string) =>
   clsx("grid grid-cols-2 gap-px overflow-hidden rounded-[12px] bg-line shadow-[inset_0_0_0_1px_var(--color-line)] p-px", cols);
 
-function LedgerCell({ label, sub, children }: { label: string; sub: ReactNode; children: ReactNode }) {
+function LedgerCell({ label, sub, hero, children }: { label: string; sub: ReactNode; hero?: boolean; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5 bg-panel px-4 py-4 sm:px-5">
-      <Eyebrow>{label}</Eyebrow>
-      <div className="text-[22px] leading-[1.15] tracking-[0.02em] sm:text-[26px]">{children}</div>
-      <div className="num text-[12.5px] text-muted">{sub}</div>
+    <div className={clsx("flex min-w-0 flex-col gap-1.5 px-4 py-4 sm:px-5", hero ? "bg-raised" : "bg-panel")}>
+      <FigureLabel>{label}</FigureLabel>
+      <div className={clsx("leading-[1.15] tracking-[0.01em]", hero ? "text-[24px] font-[480] sm:text-[32px]" : "text-[20px] sm:text-[24px]")}>{children}</div>
+      <div className="num text-[12.5px] text-ink-soft">{sub}</div>
     </div>
   );
 }
@@ -115,36 +117,25 @@ function Details({ summary, children }: { summary: string; children: ReactNode }
 function EquitySection({ scorecard }: { scorecard: Scorecard }) {
   const [address, setAddress] = useState(scorecard.pools[0].pool.address);
   const pool = scorecard.pools.find((p) => p.pool.address === address) ?? scorecard.pools[0];
-  const last = pool.equityCurve[pool.equityCurve.length - 1];
   return (
     <section>
       <H2 sub="Each strategy starts from the same endowment, half of each token at the first candle, so the lines share an origin.">
         Equity from {usd(scorecard.startCapitalUsd, { whole: true })}
       </H2>
       <Panel className="p-4 sm:p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <label className="relative">
-            <span className="sr-only">Pool</span>
-            <select
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-              className="h-11 cursor-pointer appearance-none rounded-full bg-glass pr-10 pl-4 text-[14px] font-[420] text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)] transition-colors duration-300 ease-calm hover:bg-glass-hover sm:h-10"
-            >
-              {scorecard.pools.map((p) => <option key={p.pool.address} value={p.pool.address}>{p.pool.name}</option>)}
-            </select>
-            <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-4 size-4 -translate-y-1/2 text-ink-soft" />
-          </label>
-          <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-[13px]" aria-label="Legend with final equity">
-            {series.map((s) => (
-              <li key={s.key} className="flex items-center gap-2 text-ink-soft">
-                <svg width="16" height="4" aria-hidden><line x1="0" y1="2" x2="16" y2="2" stroke={s.color} strokeWidth="2" strokeDasharray={s.dash} /></svg>
-                {s.label}
-                <span className="num text-ink">{usd(last[s.key])}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <EquityChart points={pool.equityCurve} start={scorecard.startCapitalUsd} />
+        <EquityChart
+          points={pool.equityCurve}
+          start={scorecard.startCapitalUsd}
+          controls={
+            <label className="relative">
+              <span className="sr-only">Pool</span>
+              <select value={address} onChange={(event) => setAddress(event.target.value)} data-primary-filter="" className={selectClass}>
+                {scorecard.pools.map((p) => <option key={p.pool.address} value={p.pool.address}>{p.pool.name}</option>)}
+              </select>
+              <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-ink-soft" />
+            </label>
+          }
+        />
         <p className="num mt-3 mb-0 text-[12.5px] text-muted">
           {isoDay(pool.fromTs)} → {isoDay(pool.toTs)} · {integer(pool.candles)} real hourly candles
           {pool.syntheticHours ? `, ${integer(pool.syntheticHours)} empty hours carried at the previous close` : ""}
@@ -215,11 +206,11 @@ function AggregatePanel({ title, note, data }: { title: string; note: string; da
   return (
     <Panel className="flex flex-col gap-4 p-4 sm:p-5">
       <div className="flex flex-col gap-1">
-        <Eyebrow>{note}</Eyebrow>
         <h3 className="m-0 text-[16px] font-[480] text-ink">{title}</h3>
+        <p className="num m-0 text-[13px] text-ink-soft">{note}</p>
       </div>
       <div>
-        <Eyebrow>Agent vs static range</Eyebrow>
+        <FigureLabel>Agent vs static range</FigureLabel>
         <div className="mt-1 text-[30px] leading-[1.1] tracking-[0.02em]"><Money value={data.netVsStaticUsd} /></div>
         <div className="num mt-1 text-[13px] text-muted">
           beat static in {data.agentBeatStaticWindows}, trailed in {data.agentTrailedStaticWindows} of {data.windows} windows
@@ -295,13 +286,13 @@ function WeekendSection({ weekend }: { weekend: Scorecard["weekendGapReport"] })
 
       <div className="mt-4 flex gap-3 rounded-[12px] bg-amber/8 px-4 py-3 shadow-[inset_0_0_0_1px_rgba(240,168,48,0.28)] sm:px-5">
         <i aria-hidden className="mt-[7px] size-[7px] shrink-0 rounded-full bg-amber" />
-        <p className="m-0 max-w-[90ch] text-[14px] leading-[1.5] text-ink-soft">
+        <p className="m-0 max-w-[68ch] text-[14px] leading-[1.5] text-ink-soft">
           <span className="font-[480] text-ink">Short history. </span>
           {weekend.historyDisclosure.summary}
         </p>
       </div>
       <Details summary="How the windows are scored">
-        <p className="m-0 max-w-[80ch] text-[14px] leading-[1.5] text-ink-soft">{weekend.definition}</p>
+        <p className="m-0 max-w-[68ch] text-[14px] leading-[1.5] text-ink-soft">{weekend.definition}</p>
       </Details>
     </section>
   );
@@ -324,7 +315,7 @@ function AuditSection({ audit }: { audit: Scorecard["mistakesAudit"] }) {
       <div className={gridStrip("sm:grid-cols-3 lg:grid-cols-5")}>
         {auditLabels.map(({ key, label }) => (
           <div key={key} className="flex flex-col gap-1 bg-panel px-4 py-4 sm:px-5">
-            <Eyebrow>{label}</Eyebrow>
+            <FigureLabel>{label}</FigureLabel>
             <span className="num text-[22px] tracking-[0.02em] text-ink">{counts[key] ?? 0}</span>
             <Money value={net[key] ?? 0} className="text-[13px]" />
           </div>
@@ -350,11 +341,11 @@ function AuditList({ title, entries }: { title: string; entries: AuditEntry[] })
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="flex min-w-0 items-baseline gap-2">
                 <span className="truncate text-[14.5px] text-ink">{entry.poolName}</span>
-                <span className="font-mono text-[12px] text-muted">{humanize(entry.action)} · {isoDay(entry.ts)}</span>
+                <span className="num text-[12.5px] text-muted">{actionLabel(entry.action)} · {isoDay(entry.ts)}</span>
               </span>
               <OutcomeBadge audit={entry} />
             </div>
-            <p className="m-0 line-clamp-2 text-[13.5px] leading-[1.45] text-ink-soft">{entry.reason}</p>
+            <p className="m-0 text-[13.5px] leading-[1.45] text-ink-soft">{prettyReason(entry.reason)}</p>
           </li>
         ))}
       </ol>

@@ -2,19 +2,20 @@
 
 import { Dialog } from "@base-ui/react/dialog";
 import clsx from "clsx";
-import { Check, Copy, X } from "lucide-react";
+import { Check, ChevronRight, Copy, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { humanize, price, usd, utc } from "@/lib/format";
-import { actionMeta, OutcomeBadge } from "./receipt-meta";
+import { halfWidthPctOf } from "@/engine/lp-math";
+import { binSpan, evidenceLabel, evidenceValue, prettyReason, price, usd, utc } from "@/lib/format";
+import { ActionBadge, actionLabel, OutcomeBadge } from "./receipt-meta";
 import type { Receipt } from "./types";
-import { buttonClass, CoinGeckoCredit, Eyebrow, fetchJson, StatusPill } from "./ui";
+import { buttonClass, CoinGeckoCredit, fetchJson, fieldClass, StatusPill } from "./ui";
 
 /** Slide-over shell shared by the evidence and policy drawers: 20px blur scrim, raised panel from the right. */
-export function SlideOver({ open, onOpenChange, title, eyebrow, children, footer }: {
+export function SlideOver({ open, onOpenChange, title, subtitle, children, footer }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: ReactNode;
-  eyebrow?: ReactNode;
+  subtitle?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
 }) {
@@ -25,9 +26,9 @@ export function SlideOver({ open, onOpenChange, title, eyebrow, children, footer
         <Dialog.Viewport className="fixed inset-0 z-50 flex justify-end p-0 sm:p-3">
           <Dialog.Popup className="flex h-full w-full flex-col overflow-hidden bg-panel shadow-[inset_0_0_0_1px_var(--color-line)] outline-none transition-[translate,opacity] duration-500 ease-sheet data-ending-style:translate-x-[calc(100%+16px)] data-starting-style:translate-x-[calc(100%+16px)] sm:max-w-[600px] sm:rounded-[12px]">
             <div className="flex items-start justify-between gap-4 border-b border-line px-5 pt-5 pb-4 sm:px-6">
-              <div className="flex min-w-0 flex-col gap-1">
-                {eyebrow && <Eyebrow>{eyebrow}</Eyebrow>}
-                <Dialog.Title className="m-0 text-[20px] leading-[1.25] font-[480] tracking-[0.02em] text-ink">{title}</Dialog.Title>
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <Dialog.Title className="m-0 text-[20px] leading-[1.25] font-[480] tracking-[0.01em] text-ink">{title}</Dialog.Title>
+                {subtitle && <Dialog.Description render={<div />} className="m-0 text-[13.5px] leading-[1.45] text-ink-soft">{subtitle}</Dialog.Description>}
               </div>
               <Dialog.Close aria-label="Close" className={buttonClass.icon}>
                 <X aria-hidden className="size-4" />
@@ -51,8 +52,13 @@ export function EvidenceDrawer({ receipt, poolName, onClose }: { receipt: Receip
     <SlideOver
       open={receipt !== null}
       onOpenChange={(open) => { if (!open) onClose(); }}
-      eyebrow={r ? `${r.source === "replay" ? "Replay receipt" : `Live check · ${r.mode}`} · ${r.id}` : undefined}
-      title={r ? <>{poolName} <span className="text-ink-soft">· {actionMeta[r.action.kind].label}</span></> : ""}
+      title={poolName || "Receipt"}
+      subtitle={r ? (
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <ActionBadge kind={r.action.kind} />
+          <span className="num">{r.source === "replay" ? "Replay receipt" : `Live check · ${r.mode}`} · {utc(r.ts)}</span>
+        </span>
+      ) : undefined}
     >
       {r && <EvidenceBody key={`${r.source}:${r.id}`} receipt={r} />}
     </SlideOver>
@@ -81,32 +87,47 @@ function Rows({ rows }: { rows: [string, ReactNode][] }) {
   );
 }
 
-function formatValue(value: string | number | boolean | null) {
-  if (value === null) return <span className="text-muted">null</span>;
-  if (typeof value === "boolean") return String(value);
-  if (typeof value === "number") return String(value);
-  return value;
-}
+const sourceName: Record<Receipt["evidence"][number]["source"], string> = {
+  coingecko: "CoinGecko",
+  meteora: "Meteora",
+  yahoo_finance: "Yahoo Finance",
+  pyth: "Pyth",
+  jupiter: "Jupiter",
+};
+
+const evidenceTitle: Record<string, string> = {
+  pool_config_and_plan: "Pool configuration and range plan",
+  liquidity_events: "Liquidity events",
+  ohlcv_hour: "Hourly candle",
+  trades: "Recent trades",
+  equity_reference: "NYSE reference price",
+  pool_metadata: "Pool metadata",
+  route_quote: "Route quote",
+  ohlcv_hour_usd: "Hourly candle in USD",
+  last_observed_hour: "Last observed hour",
+  insight: "CoinGecko insight",
+};
 
 function EvidenceBody({ receipt: r }: { receipt: Receipt }) {
   const action = r.action;
-  const actionRows: [string, ReactNode][] = [["Decided at", <span key="ts" className="font-mono text-[13px]">{utc(r.ts)}</span>]];
+  const metrics: [string, ReactNode][] = [];
   if ("lowerBinId" in action) {
-    actionRows.push(
-      ["Bins", `${action.lowerBinId} – ${action.upperBinId}`],
-      ["Price range", `${price(action.lowerPrice)} – ${price(action.upperPrice)}`],
+    metrics.push(
       ["Capital", usd(action.capitalUsd)],
+      ["Price range", `${price(action.lowerPrice)} – ${price(action.upperPrice)}`],
+      ["Range half-width", `±${halfWidthPctOf(action.lowerPrice, action.upperPrice).toFixed(1)}%`],
+      ["Bins", binSpan(action.lowerBinId, action.upperBinId)],
     );
   } else if ("capitalUsd" in action) {
-    actionRows.push(["Capital withdrawn", usd(action.capitalUsd)]);
+    metrics.push(["Capital withdrawn", usd(action.capitalUsd)]);
   }
-  actionRows.push(["Equity after step", usd(r.equityUsd)]);
+  metrics.push(["Equity after step", usd(r.equityUsd)], ["Receipt", <span key="id" className="break-all">{r.id}</span>]);
 
   return (
     <div className="flex flex-col gap-6">
       <Section title="Decision">
-        <p className="m-0 text-[16px] leading-[1.45] text-ink">{r.reason}</p>
-        <Rows rows={actionRows} />
+        <p className="m-0 max-w-[62ch] text-[16px] leading-[1.5] text-ink">{prettyReason(r.reason)}</p>
+        <Rows rows={metrics} />
       </Section>
 
       {r.audit && (
@@ -123,34 +144,47 @@ function EvidenceBody({ receipt: r }: { receipt: Receipt }) {
         </Section>
       )}
 
-      <Section title={`Evidence · ${r.evidence.length} sources`}>
-        <ol className="m-0 flex list-none flex-col gap-3 p-0">
+      <Section title={`Evidence · ${r.evidence.length} ${r.evidence.length === 1 ? "source" : "sources"}`}>
+        <div className="flex flex-col border-y border-line">
           {r.evidence.map((item, index) => (
-            <li key={`${item.label}-${index}`} className="flex flex-col gap-2 rounded-[12px] bg-raised p-4 shadow-[inset_0_0_0_1px_var(--color-line)]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="flex items-center gap-2">
-                  <span className="rounded-[4px] bg-ground px-2 py-1 font-mono text-[12px] text-lilac">{item.source}</span>
-                  <span className="text-[14px] text-ink">{humanize(item.label)}</span>
+            <details key={`${item.label}-${index}`} className="group border-t border-line first:border-t-0">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-2.5 text-[14px] transition-colors duration-200 ease-calm hover:text-ink focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-soft transition-transform duration-200 ease-calm group-open:rotate-90" />
+                  <span className="text-ink">{evidenceTitle[item.label] ?? item.label.replaceAll("_", " ")}</span>
+                  <span className="text-ink-soft">{sourceName[item.source]}</span>
                 </span>
-                <span className="num font-mono text-[12px] text-muted">data {utc(item.ts)}</span>
+                <span className="num shrink-0 text-[12.5px] text-muted">{utc(item.ts).slice(5)}</span>
+              </summary>
+              <div className="flex flex-col gap-3 pb-4 pl-[26px]">
+                <dl className="m-0 grid grid-cols-1 gap-x-5 sm:grid-cols-2">
+                  {Object.entries(item.values).map(([key, value]) => {
+                    const text = evidenceValue(key, value);
+                    // Prose (fee sources) takes a full row instead of wrapping in a half-width cell.
+                    const long = text.length > 18;
+                    return (
+                      <div key={key} className={clsx("flex border-t border-line py-1.5 text-[13.5px]", long ? "flex-col gap-0.5 sm:col-span-2" : "items-baseline justify-between gap-3")}>
+                        <dt className="shrink-0 text-ink-soft">{evidenceLabel(key)}</dt>
+                        <dd className={clsx("num m-0 min-w-0 break-words text-ink", !long && "text-right")}>{text}</dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+                <details className="group/raw">
+                  <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-[13px] text-link transition-colors duration-200 hover:text-lilac sm:min-h-8 [&::-webkit-details-marker]:hidden">
+                    <ChevronRight aria-hidden className="size-3.5 transition-transform duration-200 group-open/raw:rotate-90" />
+                    Endpoint and raw values
+                  </summary>
+                  <div className="mt-2 flex flex-col gap-2 rounded-[8px] bg-ground p-3 shadow-[inset_0_0_0_1px_var(--color-line)]">
+                    <code className="block font-mono text-[12px] leading-[1.5] break-all text-ink-soft select-all">{item.endpoint}</code>
+                    <span className="num font-mono text-[12px] text-muted">fetched {item.fetchedAt}</span>
+                    <pre className="scroll-quiet m-0 overflow-x-auto font-mono text-[12px] leading-[1.5] text-ink-soft">{JSON.stringify(item.values, null, 2)}</pre>
+                  </div>
+                </details>
               </div>
-              <code className="block font-mono text-[12px] leading-[1.5] break-all text-ink-soft select-all">{item.endpoint}</code>
-              <span className="num font-mono text-[11.5px] text-muted">fetched {item.fetchedAt}</span>
-              <dl className="m-0 grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-                {Object.entries(item.values).map(([key, value]) => {
-                  // Prose and long figures (fee sources, 19-digit ratios) take a full row instead of wrapping in a half-width cell.
-                  const long = value !== null && String(value).length > 16;
-                  return (
-                    <div key={key} className={clsx("flex border-t border-line py-1.5 text-[13px]", long ? "flex-col gap-0.5 sm:col-span-2" : "items-baseline justify-between gap-3")}>
-                      <dt className="shrink-0 text-muted">{key}</dt>
-                      <dd className={clsx("num m-0 min-w-0 font-mono text-[12.5px] break-words text-ink", !long && "text-right")}>{formatValue(value)}</dd>
-                    </div>
-                  );
-                })}
-              </dl>
-            </li>
+            </details>
           ))}
-        </ol>
+        </div>
         <CoinGeckoCredit extra={<> · Pool configuration from Meteora · NYSE reference bars from Yahoo Finance</>} />
       </Section>
 
@@ -158,7 +192,7 @@ function EvidenceBody({ receipt: r }: { receipt: Receipt }) {
         <Section title="Unsigned proposal">
           <Rows
             rows={[
-              ["Status", humanize(r.proposal.status)],
+              ["Status", r.proposal.status.replaceAll("_", " ")],
               ...(r.proposal.message ? [["Note", r.proposal.message] as [string, ReactNode]] : []),
               ...r.proposal.transactions.map((tx, i): [string, ReactNode] => [
                 `${i + 1}. ${tx.kind}`,
@@ -213,9 +247,9 @@ function MemoSection({ memo, txHash }: { memo: string; txHash?: string }) {
   const onchain = state.result?.onchain;
   return (
     <Section title="SPL Memo receipt">
-      <div className="flex items-start gap-2 rounded-[12px] bg-ground p-3 shadow-[inset_0_0_0_1px_var(--color-line)]">
+      <div className="flex items-start gap-2 rounded-[8px] bg-ground p-3 shadow-[inset_0_0_0_1px_var(--color-line)]">
         <code className="min-w-0 flex-1 py-1.5 font-mono text-[12.5px] leading-[1.5] break-all text-ink select-all">{memo}</code>
-        <button type="button" onClick={() => void copy()} className={clsx(buttonClass.glass, "h-9 px-3 sm:h-9")} aria-label="Copy memo">
+        <button type="button" onClick={() => void copy()} className={clsx(buttonClass.field, "h-9 px-3 sm:h-9")} aria-label="Copy memo">
           {copied ? <Check aria-hidden className="size-4 text-green" /> : <Copy aria-hidden className="size-4" />}
           <span className="max-sm:sr-only">{copied ? "Copied" : "Copy"}</span>
         </button>
@@ -229,9 +263,9 @@ function MemoSection({ memo, txHash }: { memo: string; txHash?: string }) {
           placeholder="Tx signature (optional)"
           spellCheck={false}
           autoComplete="off"
-          className="h-11 min-w-0 flex-1 rounded-full bg-field px-4 font-mono text-[12.5px] text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)] outline-none placeholder:font-sans placeholder:text-[14px] placeholder:text-muted focus:shadow-[inset_0_0_0_2px_var(--color-lilac)] sm:h-10"
+          className={clsx(fieldClass, "flex-1 font-mono text-[12.5px] placeholder:font-sans placeholder:text-[14px]")}
         />
-        <button type="submit" className={buttonClass.glass} disabled={state.status === "loading"}>
+        <button type="submit" className={buttonClass.field} disabled={state.status === "loading"}>
           {state.status === "loading" ? "Verifying…" : signature.trim() ? "Verify onchain" : "Parse memo"}
         </button>
       </form>
@@ -249,9 +283,9 @@ function MemoSection({ memo, txHash }: { memo: string; txHash?: string }) {
             rows={[
               ["Version", parsed.version],
               ["Pool prefix", <span key="p" className="font-mono text-[13px]">{parsed.poolPrefix}</span>],
-              ["Action", parsed.action],
+              ["Action", actionLabel(parsed.action)],
               ["Timestamp", <span key="t" className="font-mono text-[13px]">{utc(parsed.ts)}</span>],
-              ["Bins", parsed.range ? `${parsed.range.lowerBinId} – ${parsed.range.upperBinId}` : "—"],
+              ["Bins", parsed.range ? binSpan(parsed.range.lowerBinId, parsed.range.upperBinId) : "—"],
               ["Rule", parsed.code],
               ["Receipt hash", parsed.sha8 ? <span key="h" className="font-mono text-[13px]">{parsed.sha8}</span> : "— (replay memo, not hashed)"],
               ...(onchain ? [

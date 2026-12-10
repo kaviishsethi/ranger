@@ -1,19 +1,68 @@
 import clsx from "clsx";
-import { usd } from "@/lib/format";
+import { halfWidthPctOf } from "@/engine/lp-math";
+import { binSpan, prettyReason, usd } from "@/lib/format";
 import type { AuditEntry, Receipt } from "./types";
-import type { Tone } from "./ui";
+import { StatusDot, type Tone } from "./ui";
 
-export const actionMeta: Record<Receipt["action"]["kind"], { label: string; tone: Tone }> = {
-  open: { label: "open", tone: "green" },
-  recenter: { label: "recenter", tone: "lilac" },
-  widen_pre_close: { label: "widen_pre_close", tone: "amber" },
-  park_weekend: { label: "park_weekend", tone: "amber" },
-  reenter_open: { label: "reenter_open", tone: "lilac" },
-  exit_danger: { label: "exit_danger", tone: "coral" },
-  skip_policy: { label: "skip_policy", tone: "hollow" },
-  hold: { label: "hold", tone: "neutral" },
-  close: { label: "close", tone: "neutral" },
+type ActionKind = Receipt["action"]["kind"];
+
+/** One vocabulary for actions, shared by Receipts, Evidence, the Scorecard audit and the Positions status column. */
+export const actionMeta: Record<ActionKind, { label: string; tone: Tone }> = {
+  open: { label: "Opened", tone: "green" },
+  recenter: { label: "Recentered", tone: "lilac" },
+  widen_pre_close: { label: "Widened", tone: "amber" },
+  park_weekend: { label: "Parked for close", tone: "amber" },
+  reenter_open: { label: "Re-entered", tone: "lilac" },
+  exit_danger: { label: "Danger exit", tone: "coral" },
+  skip_policy: { label: "Policy skip", tone: "hollow" },
+  hold: { label: "Held", tone: "neutral" },
+  close: { label: "Closed", tone: "neutral" },
 };
+
+export function actionLabel(kind: string) {
+  return actionMeta[kind as ActionKind]?.label ?? kind.replaceAll("_", " ");
+}
+
+export function ActionBadge({ kind }: { kind: ActionKind }) {
+  const meta = actionMeta[kind];
+  return <StatusDot tone={meta.tone}>{meta.label}</StatusDot>;
+}
+
+/** The text after the engine's first "label: " prefix, which is where the cause lives in exit and skip reasons. */
+const cause = (reason: string, marker: string) => {
+  const at = reason.indexOf(marker);
+  return at < 0 ? null : reason.slice(at + marker.length).trim().replace(/\.$/, "");
+};
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/**
+ * A complete one-line summary for the receipt list: amount and range from the structured action, plus the plain cause.
+ * The raw reason stays untouched in storage and is shown in full in Evidence.
+ */
+export function receiptSummary(receipt: Receipt) {
+  const { action, reason } = receipt;
+  if ("lowerBinId" in action) {
+    const width = `±${halfWidthPctOf(action.lowerPrice, action.upperPrice).toFixed(1)}%`;
+    const span = `bins ${binSpan(action.lowerBinId, action.upperBinId)}`;
+    switch (action.kind) {
+      case "open": return `${usd(action.capitalUsd, { whole: true })} across ${span} · ${width}`;
+      case "reenter_open": return `Market settled · ${usd(action.capitalUsd, { whole: true })} back across ${span} · ${width}`;
+      case "recenter": return `Price left the range · moved to ${span} · ${width}`;
+      case "widen_pre_close": return `Widened to ${width} ahead of the NYSE close`;
+    }
+  }
+  if (action.kind === "exit_danger") {
+    const why = (cause(reason, "): ") ?? cause(reason, "price: "))
+      ?.replace(" last regular close while the market is closed", " close, market shut");
+    return why ? `${usd(action.capitalUsd, { whole: true })} withdrawn · ${prettyReason(why)}` : prettyReason(reason);
+  }
+  if (action.kind === "park_weekend") return `${usd(action.capitalUsd, { whole: true })} to idle tokens until the Monday open settles`;
+  if (action.kind === "skip_policy") {
+    const why = cause(reason, ", but ");
+    return prettyReason(why ? capitalize(why) : reason);
+  }
+  return prettyReason(reason);
+}
 
 const auditText: Record<AuditEntry["label"], string> = {
   gap_avoided: "Gap avoided",

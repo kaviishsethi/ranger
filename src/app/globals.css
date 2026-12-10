@@ -1,1 +1,101 @@
 @import "tailwindcss";
+
+/* Stillwatch night palette. One blue for the single primary action; amber is the brand watch line. */
+@theme {
+  --color-ground: #171721;
+  --color-raised: #1e1e2a;
+  --color-panel: #2b2c3c;
+  --color-glass: #3d3e4b;
+  --color-glass-hover: #494958;
+  --color-glass-press: #535364;
+  --color-field: #363744;
+  --color-ink: #ededf3;
+  --color-ink-soft: #c3c3cc;
+  --color-muted: #9294ab;
+  --color-accent: #5266eb;
+  --color-accent-hover: #4154cb;
+  --color-accent-press: #3747ad;
+  --color-green: #89cda8;
+  --color-lilac: #cdddff;
+  --color-link: #9cb4e8;
+  --color-amber: #f0a830;
+  --color-coral: #e07a7a;
+  --color-line: rgba(112, 115, 147, 0.22);
+  --color-line-strong: rgba(175, 178, 206, 0.36);
+  --ease-calm: cubic-bezier(0, 0, 0.2, 1);
+  --ease-sheet: cubic-bezier(0.65, 0.05, 0.36, 1);
+}
+
+@theme inline {
+  --font-sans: var(--font-hanken), system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html {
+  background: var(--color-ground);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--color-ground);
+  color: var(--color-ink-soft);
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background: rgba(82, 102, 235, 0.45);
+  color: var(--color-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-lilac);
+  outline-offset: 2px;
+}
+
+/* Every figure lines up. */
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 5px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+.rise {
+  animation: rise 300ms var(--ease-calm) both;
+}
+
+/* Thin, quiet scrollbars inside tables and drawers. */
+.scroll-quiet {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(175, 178, 206, 0.28) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

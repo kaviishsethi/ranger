@@ -9,7 +9,7 @@ import {
 } from "./lp-math";
 import { validateLiveEligibility } from "./policy";
 import { type DangerKind, type DangerSignal, type SignalReport, evaluateSignals, sig } from "./signals";
-import { type BinRange, type RangeTarget, closedHoursWidenFactor, snapRangeToBins, targetHalfWidthPct } from "./volatility";
+import { type BinRange, type RangeTarget, binIdToPrice, closedHoursWidenFactor, snapRangeToBins, targetHalfWidthPct } from "./volatility";
 
 /** Recenter only once price is more than this fraction beyond either range edge; never while inside the range. */
 export const EXIT_HYSTERESIS_PCT = 0.005;
@@ -179,7 +179,17 @@ function plan(ctx: Context, closedFactor: number): Plan | null {
   const target = targetHalfWidthPct({
     bars: frame.history, policy, poolTvlUsd: frame.poolTvlUsd, capitalUsd: inventoryUsd, closedFactor,
   });
-  const range = snapRangeToBins(P, target.halfWidthPct, frame.fees.binStep, frame.pool.tokenX.decimals, frame.pool.tokenY.decimals);
+  const { tickSpacing, binStep } = frame.fees;
+  const { decimals: xDecimals } = frame.pool.tokenX;
+  const { decimals: yDecimals } = frame.pool.tokenY;
+  const range = snapRangeToBins(P, target.halfWidthPct, binStep, xDecimals, yDecimals);
+  if (tickSpacing) {
+    range.lowerBinId = Math.floor(range.lowerBinId / tickSpacing) * tickSpacing;
+    range.upperBinId = Math.ceil(range.upperBinId / tickSpacing) * tickSpacing;
+    range.lowerPrice = binIdToPrice(range.lowerBinId, binStep, xDecimals, yDecimals);
+    range.upperPrice = binIdToPrice(range.upperBinId, binStep, xDecimals, yDecimals);
+    range.binCount = (range.upperBinId - range.lowerBinId) / tickSpacing + 1;
+  }
   const draft = positionAmounts(openPosition(inventoryUsd, P, range.lowerPrice, range.upperPrice, q), P);
   const costUsd = repositionCost(from, draft, P, q, venue).costUsd;
   return { from, inventoryUsd, cashUsed, target, range, costUsd, costBps: 10_000 * costUsd / inventoryUsd };
@@ -408,6 +418,7 @@ function decisionEvidence(ctx: Context, d: Decision): EvidenceItem {
     binStep: frame.fees.binStep, swapFeeRate: sig(frame.fees.swapFeeRate), lpFeeRate: sig(frame.fees.lpFeeRate),
     poolTvlUsd: sig(frame.poolTvlUsd), swapDepthUsd: sig(venue.depthUsd), feeSource: frame.fees.detail,
   };
+  if (frame.fees.tickSpacing) values.tickSpacing = frame.fees.tickSpacing;
   if (d.range && d.target) {
     Object.assign(values, {
       lowerBinId: d.range.lowerBinId, upperBinId: d.range.upperBinId,

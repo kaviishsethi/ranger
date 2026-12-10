@@ -134,7 +134,7 @@ export type AgentAction =
   | { kind: "park_weekend" | "exit_danger" | "close"; capitalUsd: number };
 
 export interface EvidenceItem extends SourceProvenance {
-  source: "coingecko" | "meteora" | "yahoo_finance" | "pyth";
+  source: "coingecko" | "meteora" | "yahoo_finance" | "pyth" | "jupiter";
   label: string;
   // Timestamp (Unix seconds) of the data point the values describe.
   ts: number;
@@ -185,6 +185,7 @@ export interface MarketFrame {
     // Cost of converting the quote token to or from USDC when it is not USD-pegged (0 for /USDC pools).
     quoteConversionRate: number;
     binStep: number;
+    tickSpacing?: number;
     detail: string;
   };
   // Liquidity events in the trailing signal window, plus CoinGecko's support status for this DEX.
@@ -200,6 +201,7 @@ export interface MarketFrame {
     ohlcv: SourceProvenance;
     meteora: SourceProvenance;
     trades: SourceProvenance;
+    ohlcvUsd?: SourceProvenance;
     insights?: SourceProvenance;
   };
 }

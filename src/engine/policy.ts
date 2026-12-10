@@ -36,7 +36,7 @@ export function validateLiveEligibility(pool: PoolDescriptor, mode: RunMode, pol
   if (!policy.allowedPoolAddresses.includes(pool.address)) {
     return { allowed: false, code: "pool_not_allowed", reason: `${pool.name} is not in the owner's allowed pool list.` };
   }
-  if (mode === "live" && pool.assetClass === "tokenized_stock" && !policy.allowTokenizedStocksLive) {
+  if (mode === "live" && pool.assetClass === "tokenized_stock") {
     return { allowed: false, code: "tokenized_stock_live_locked", reason: TOKENIZED_STOCK_LOCK_REASON };
   }
   return { allowed: true, code: "ok", reason: `${pool.name} is eligible in ${mode} mode.` };

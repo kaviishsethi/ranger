@@ -95,7 +95,7 @@ export function buildSolUsdIndex(pools: readonly SnapshotPool[]): Map<number, nu
  * candles and the pool's own implied quote price (USD close / pair close). Hours CoinGecko omits (no trades) carry
  * the last close with zero volume; for SOL-quoted pools the quote keeps moving with the SOL/USD index.
  */
-export function buildPairBars(snap: SnapshotPool, solUsd: ReadonlyMap<number, number>): PairBar[] {
+export function buildPairBars(snap: Pick<SnapshotPool, "pool" | "ohlcvUsd" | "ohlcvPair">, solUsd: ReadonlyMap<number, number>): PairBar[] {
   const pair = new Map((snap.ohlcvPair ?? []).map((bar) => [bar.ts, bar]));
   const real = new Map<number, PairBar>();
   for (const bar of snap.ohlcvUsd) {

@@ -59,39 +59,42 @@ function run(p: PoolDescriptor, state: AgentState, firstDecision: number, closes
 }
 
 describe("policy", () => {
-  it("ships the owner's default limits with the tokenized-stock lock off", () => {
+  it("ships the owner's default limits with tokenized stocks enabled", () => {
     expect(DEFAULT_POLICY.allowedPoolAddresses).toHaveLength(11);
     expect(DEFAULT_POLICY).toMatchObject({
       maxCapitalPerPoolUsd: 10_000, minRebalanceIntervalSec: 43_200, maxSwapCostBps: 50, volatilityLookbackHours: 48,
-      rangeSigmaMultiplier: 2, minHalfWidthPct: 4, maxHalfWidthPct: 25, allowTokenizedStocksLive: false,
+      rangeSigmaMultiplier: 2, minHalfWidthPct: 4, maxHalfWidthPct: 25, allowTokenizedStocksLive: true,
       preCloseParkMinutes: 60, reopenSettleMinutes: 30, maxClosedSpreadPct: 2.5, maxSourceDisagreementPct: 8,
       maxLiquidityOutflowPct: 15, minDailyVolumeUsd: 500,
     });
     expect(Object.isFrozen(DEFAULT_POLICY)).toBe(true);
   });
 
-  it("blocks tokenized stocks live, citing Backed Finance's US-person exclusion", () => {
-    const live = validateLiveEligibility(NVDAX_USDC, "live", policy);
-    expect(live).toMatchObject({ allowed: false, code: "tokenized_stock_live_locked" });
-    expect(live.reason).toMatch(/Backed Finance/);
-    expect(live.reason).toMatch(/US persons/);
-    expect(validateLiveEligibility(NVDAX_USDC, "replay", policy).allowed).toBe(true);
-    expect(validateLiveEligibility(NVDAX_USDC, "simulate", policy).allowed).toBe(true);
-    expect(validateLiveEligibility(SOL_USDC, "live", policy).allowed).toBe(true);
+  it("lets the owner disable live stock eligibility while keeping replay and simulation available", () => {
+    const stockDisabled = { ...policy, allowTokenizedStocksLive: false };
+    expect(validateLiveEligibility(NVDAX_USDC, "live", policy).allowed).toBe(true);
+    expect(validateLiveEligibility(NVDAX_USDC, "live", stockDisabled)).toMatchObject({
+      allowed: false, code: "tokenized_stock_live_locked",
+      reason: "Tokenized-stock live execution is disabled in owner policy (allowTokenizedStocksLive=false).",
+    });
+    expect(validateLiveEligibility(NVDAX_USDC, "replay", stockDisabled).allowed).toBe(true);
+    expect(validateLiveEligibility(NVDAX_USDC, "simulate", stockDisabled).allowed).toBe(true);
+    expect(validateLiveEligibility(SOL_USDC, "live", stockDisabled).allowed).toBe(true);
     expect(validateLiveEligibility(SOL_USDC, "live", { ...policy, allowedPoolAddresses: [] }).code).toBe("pool_not_allowed");
   });
 
-  it("never opens a stock pool in live mode", () => {
+  it("opens an eligible stock pool in live mode and skips it when the owner disables stock execution", () => {
     const bars = path(sec("2026-02-04T16:00:00Z"), new Array(30).fill(100));
-    const first = evaluatePositionStep(createAgentState(NVDAX_USDC.address, 10_000), frame(NVDAX_USDC, bars, { mode: "live" }), policy);
-    expect(first.action.kind).toBe("skip_policy");
-    expect(first.receipt?.reason).toMatch(/US persons/);
-    expect(first.nextState.position).toBeNull();
-    const funded = createAgentState(NVDAX_USDC.address, 0, { x: 50 / 150 * 100, y: 5_000 });
-    const lockedTokens = evaluatePositionStep(funded, frame(NVDAX_USDC, bars, { mode: "live" }), policy);
-    expect(lockedTokens.action.kind).toBe("skip_policy");
-    expect(lockedTokens.nextState.position).toBeNull();
-    expect(lockedTokens.nextState.ledger.swapCostsUsd).toBe(0);
+    const live = frame(NVDAX_USDC, bars, { mode: "live" });
+    const funded = createAgentState(NVDAX_USDC.address, 0, { x: 50, y: 5_000 });
+    const opened = evaluatePositionStep(funded, live, policy);
+    expect(opened.action.kind).toBe("open");
+    expect(opened.nextState.position).not.toBeNull();
+    const skipped = evaluatePositionStep(funded, live, { ...policy, allowTokenizedStocksLive: false });
+    expect(skipped.action.kind).toBe("skip_policy");
+    expect(skipped.receipt?.reason).toContain("allowTokenizedStocksLive=false");
+    expect(skipped.nextState.position).toBeNull();
+    expect(skipped.nextState.ledger.swapCostsUsd).toBe(0);
   });
 });
 

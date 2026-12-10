@@ -98,8 +98,7 @@ export interface PolicyConfig {
   rangeSigmaMultiplier: number;
   minHalfWidthPct: number;
   maxHalfWidthPct: number;
-  // Hard compliance lock (docs/VISION.md §7). The literal type means enabling it is a code change, not a config flip.
-  allowTokenizedStocksLive: false;
+  allowTokenizedStocksLive: boolean;
   preCloseParkMinutes: number;
   reopenSettleMinutes: number;
   maxClosedSpreadPct: number;

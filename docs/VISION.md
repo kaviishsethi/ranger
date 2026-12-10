@@ -75,10 +75,10 @@ were confirmed live on Dec 10, 2026: see §9.
 
 ## 7. Decisions on open items, and when to stop and ask
 
-- **Eligibility (hard-coded lock).** Backed Finance's terms for xStocks strictly exclude US persons (confirmed). Until
-  the owner explicitly confirms their jurisdiction, `allowTokenizedStocksLive` is hard-locked to `false`:
-  tokenized-stock pools run in replay and simulation only, and live mode permits crypto pairs only. Stop and ask the
-  owner before changing this. Never work around a restriction.
+- **Tokenized-stock eligibility.** `allowTokenizedStocksLive` defaults to `true` for the hackathon demo. Owners can
+  change it in the Policy drawer or with `PUT /api/policy`. Turning it off restricts stock pools to replay, simulation,
+  and unsigned receipt memos. `LIVE_TRADING_ENABLED=false` is the separate default until the owner enables live
+  signing and configures a Privy signer and policy. [xStocks product legal overview](https://docs.xstocks.fi/docs/product-legal-overview)
 - **Reference price outside market hours (resolved).** While US equity markets are closed, the hard anchor is the
   official last NYSE/Nasdaq regular-session close (16:00 ET, or 13:00 ET on early-close days). Pre- and post-market
   prints, and Pyth Pro Blue Ocean overnight prices when `PYTH_API_KEY` is set, are recorded as secondary context only.

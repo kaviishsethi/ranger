@@ -70,8 +70,8 @@ Market data provided by the [CoinGecko API](https://www.coingecko.com/en/api).
 | Privy | [`scripts/privy-setup.ts`](scripts/privy-setup.ts) creates a revocable Key Quorum and an allowlist policy for Meteora, Jupiter, Memo, and required helper instructions. The owner attaches the signer and policy to their wallet. |
 
 - **`simulate`** reads live data, updates virtual positions, and records receipts locally.
-- **`propose`** builds real unsigned Meteora, Jupiter, and SPL Memo transactions as needed for owner review, without signing or spending funds. Tokenized-stock actions remain simulated and can produce an unsigned receipt memo.
-- **`live`** requires an explicit crypto pool selection, `LIVE_TRADING_ENABLED=true`, and a configured Privy signer and policy. The current runner still returns unsigned proposals in this mode, and automated signing and broadcasting are unwired. [Agent runner](src/server/agent-runner.ts)
+- **`propose`** builds unsigned Meteora, Jupiter, and SPL Memo transactions as needed for owner review, including for eligible tokenized-stock pools. When owner policy disables stock execution, stock proposals carry only the unsigned receipt memo.
+- **`live`** requires eligible pools, `LIVE_TRADING_ENABLED=true`, and a configured Privy signer and policy. The current runner returns unsigned proposals in this mode. [Agent runner](src/server/agent-runner.ts)
 
 ## Replay results
 
@@ -127,6 +127,6 @@ The audit compares each danger exit, weekend park, and recenter with keeping the
 
 ## Eligibility, safety, and scope
 
-Backed Finance's xStocks exclude U.S. persons. Stillwatch hard-codes `allowTokenizedStocksLive: false` as a literal type and enforces the lock at runtime. Stock pools run in replay and simulation only, and live mode is restricted to crypto pairs. `LIVE_TRADING_ENABLED=false` is the default. [xStocks product legal overview](https://docs.xstocks.fi/docs/product-legal-overview) · [Policy type](src/lib/types.ts) · [Policy guard](src/engine/policy.ts)
+`allowTokenizedStocksLive` defaults to `true` for the hackathon demo. Change it in the Policy drawer or with `PUT /api/policy`. `LIVE_TRADING_ENABLED=false` is the separate default until the owner enables live signing. [xStocks product legal overview](https://docs.xstocks.fi/docs/product-legal-overview) · [Policy guard](src/engine/policy.ts)
 
 Deliberately left out are pools outside Meteora, leverage, an external database, and promised profits.

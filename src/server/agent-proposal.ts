@@ -45,9 +45,10 @@ export async function buildUnsignedProposal(input: {
   let status: RuntimeProposal["status"] = "unsigned";
   let message: string | undefined;
   try {
-    if (pool.assetClass === "tokenized_stock" || receipt.action.kind === "skip_policy") {
+    const stockExecutionDisabled = pool.assetClass === "tokenized_stock" && !policy.allowTokenizedStocksLive;
+    if (stockExecutionDisabled || receipt.action.kind === "skip_policy") {
       status = "memo_only";
-      if (pool.assetClass === "tokenized_stock") message = "Tokenized-stock actions are simulated. Only the receipt memo is proposed.";
+      if (stockExecutionDisabled) message = "Owner policy limits tokenized-stock proposals to receipt memos.";
     } else {
       if ("lowerBinId" in receipt.action) {
         if (receipt.action.capitalUsd > policy.maxCapitalPerPoolUsd) {

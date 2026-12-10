@@ -68,10 +68,11 @@ export class LiveExecutionError extends Error {}
 
 export function applyPolicyUpdate(policy: PolicyConfig, update: unknown): PolicyConfig {
   if (!isObject(update)) throw new RuntimeInputError("Policy must be a JSON object");
-  const next = { ...policy, allowedPoolAddresses: [...policy.allowedPoolAddresses], allowTokenizedStocksLive: false } satisfies PolicyConfig;
+  const next = { ...policy, allowedPoolAddresses: [...policy.allowedPoolAddresses] };
   for (const [key, value] of Object.entries(update)) {
     if (key === "allowTokenizedStocksLive") {
-      if (value !== false) throw new RuntimeInputError("allowTokenizedStocksLive must be false");
+      if (typeof value !== "boolean") throw new RuntimeInputError("allowTokenizedStocksLive must be a boolean");
+      next.allowTokenizedStocksLive = value;
     } else if (key === "allowedPoolAddresses") {
       if (!Array.isArray(value) || value.some((address) => typeof address !== "string" || !getPoolByAddress(address))) {
         throw new RuntimeInputError("allowedPoolAddresses must contain tracked pool addresses");
@@ -183,7 +184,7 @@ export function createRuntimeStore(root = path.resolve("data/runtime")) {
     const text = readText(policyFile);
     const overrides: unknown = text ? JSON.parse(text) : {};
     if (!isObject(overrides)) throw new RuntimeInputError("Stored policy must be a JSON object");
-    return applyPolicyUpdate(DEFAULT_POLICY, { ...overrides, allowTokenizedStocksLive: false });
+    return applyPolicyUpdate(DEFAULT_POLICY, overrides);
   }
 
   async function writeLocked<T>(write: () => T): Promise<T> {

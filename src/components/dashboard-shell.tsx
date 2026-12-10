@@ -56,6 +56,15 @@ export function DashboardShell(props: {
     return () => clearInterval(timer);
   }, [refreshOverview]);
 
+  async function refreshDashboard() {
+    const [nextOverview, nextPositions] = await Promise.all([
+      fetchJson<Overview>("/api/overview"),
+      fetchJson<PositionsPayload>("/api/positions"),
+    ]);
+    setOverview(nextOverview);
+    setPositions(nextPositions);
+  }
+
   async function runCheck(mode: RunMode) {
     if (running) return;
     setRunning(mode);
@@ -82,12 +91,7 @@ export function DashboardShell(props: {
     });
     try {
       await work;
-      const [nextOverview, nextPositions] = await Promise.all([
-        fetchJson<Overview>("/api/overview"),
-        fetchJson<PositionsPayload>("/api/positions"),
-      ]);
-      setOverview(nextOverview);
-      setPositions(nextPositions);
+      await refreshDashboard();
       setReceiptsRefresh((n) => n + 1);
     } catch {
       // The toast already reports the failure.
@@ -106,6 +110,7 @@ export function DashboardShell(props: {
 
   const session = sessionPill[overview.marketSession.session];
   const live = overview.execution.liveTradingEnabled && overview.execution.privyConfigured;
+  const executionLabel = !live ? "Sim & Replay" : overview.execution.allowTokenizedStocksLive ? "Live enabled" : "Live · Crypto only";
 
   return (
     <Tabs.Root value={view} onValueChange={(value) => setView(value as View)} className="flex min-h-dvh flex-col">
@@ -143,7 +148,7 @@ export function DashboardShell(props: {
 
           <div className="ml-auto flex items-center gap-2">
             <span className="hidden md:contents">
-              <StatusPill tone={live ? "green" : "hollow"}>{live ? "Live · Crypto only" : "Sim & Replay"}</StatusPill>
+              <StatusPill tone={live ? "green" : "hollow"}>{executionLabel}</StatusPill>
             </span>
             <button type="button" className={clsx(buttonClass.glass, "max-sm:w-11 max-sm:px-0")} onClick={() => setPolicyOpen(true)} aria-label="Policy">
               <SlidersHorizontal aria-hidden className="size-4 sm:hidden" />
@@ -195,7 +200,7 @@ export function DashboardShell(props: {
             <span>{session.label}</span>
             <span className="num font-[400] text-muted">{overview.marketSession.etLabel.replace(/^\w+,\s*/, "")}</span>
           </StatusPill>
-          <StatusPill tone={live ? "green" : "hollow"}>{live ? "Live · Crypto only" : "Sim & Replay"}</StatusPill>
+          <StatusPill tone={live ? "green" : "hollow"}>{executionLabel}</StatusPill>
         </div>
       </header>
 
@@ -226,8 +231,8 @@ export function DashboardShell(props: {
             Replay snapshot {overview.snapshot.version} · sha256{" "}
             <span className="font-mono">{overview.snapshot.manifestSha256.slice(0, 12)}</span> · generated{" "}
             <span className="num">{overview.snapshot.generatedAt.slice(0, 10)}</span>
-            {overview.snapshot.validationPassed ? " · validated" : " · validation failed"}. Figures are replayed or
-            simulated; tokenized stocks never trade live.
+            {overview.snapshot.validationPassed ? " · validated" : " · validation failed"}. Figures shown are replayed or
+            simulated unless live signing is enabled.
           </p>
         </div>
       </footer>
@@ -235,6 +240,7 @@ export function DashboardShell(props: {
       <PolicyDrawer
         open={policyOpen}
         onOpenChange={setPolicyOpen}
+        onSaved={() => void refreshDashboard().catch(() => undefined)}
         initialPolicy={props.policy}
         pools={positions.positions}
         execution={overview.execution}

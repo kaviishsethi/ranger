@@ -108,8 +108,8 @@ function PositionRow({ position: p, idle, onOpenReceipts }: { position: Position
         <div className="flex flex-wrap gap-1.5">
           <Tag tone={p.dex === "meteora-dlmm-pro" ? "lilac" : "plain"}>{p.dex === "meteora-dlmm-pro" ? "DLMM Pro" : "DLMM"}</Tag>
           <Tag>{categoryLabel[p.category]}</Tag>
-          {stock && (
-            <Tag tone="amber" title="Backed Finance xStocks terms exclude US persons; live execution is locked.">
+          {p.complianceMode === "sim_replay_only" && (
+            <Tag tone="amber" title="Tokenized-stock live execution is disabled in owner policy.">
               <Lock aria-hidden className="size-3" />
               Sim &amp; Replay only
             </Tag>

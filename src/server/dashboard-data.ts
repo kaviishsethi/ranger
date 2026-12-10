@@ -76,7 +76,7 @@ export async function getOverview() {
     brand: BRAND,
     marketSession: getUsMarketSession(Date.now()),
     execution: {
-      allowTokenizedStocksLive: false,
+      allowTokenizedStocksLive: runtimeStore.readPolicy().allowTokenizedStocksLive,
       liveTradingEnabled: isLiveTradingEnabled(),
       privyConfigured: isPrivySignerConfigured(),
     },
@@ -146,6 +146,7 @@ function loadReplayMarkets(replay: ReplayResults) {
 
 export async function getPositions() {
   const [{ replay }, runtime] = await Promise.all([loadArtifacts(), Promise.resolve(runtimeStore.readState())]);
+  const policy = runtimeStore.readPolicy();
   const replayMarketByPool = await loadReplayMarkets(replay);
   const resultByPool = new Map(replay.pools.map((item) => [item.pool.address, item]));
   const positions = TRACKED_POOLS.map((pool) => {
@@ -165,6 +166,8 @@ export async function getPositions() {
     const { currentPrice, ts, quoteUsd, usdClose, lastRegularCloseUsd, stockSpreadPct, liquidityEventsSupported } = market;
     const lowerPrice = range?.lowerPrice ?? null;
     const upperPrice = range?.upperPrice ?? null;
+    const complianceMode: "sim_replay_only" | "eligible" =
+      pool.assetClass === "tokenized_stock" && !policy.allowTokenizedStocksLive ? "sim_replay_only" : "eligible";
     return {
       ...pool, status: state?.status ?? result.finalStatus, source: state ? "runtime" : "replay", ts,
       currentPrice, quoteUsd, usdClose, lowerPrice, upperPrice, lowerBinId: range?.lowerBinId ?? null,
@@ -172,7 +175,7 @@ export async function getPositions() {
       halfWidthPct: lowerPrice !== null && upperPrice !== null ? halfWidthPctOf(lowerPrice, upperPrice) : null,
       distanceToEdgePct: currentPrice && lowerPrice !== null && upperPrice !== null
         ? 100 * Math.min(currentPrice - lowerPrice, upperPrice - currentPrice) / currentPrice : null,
-      complianceMode: pool.assetClass === "tokenized_stock" ? "sim_replay_only" : "crypto_live_eligible",
+      complianceMode,
       replayState: { ...replayMarket, status: result.finalStatus, range: replayRange },
       replayStats,
     };

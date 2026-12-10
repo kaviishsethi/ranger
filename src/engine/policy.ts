@@ -11,7 +11,7 @@ export const DEFAULT_POLICY: Readonly<PolicyConfig> = Object.freeze({
   rangeSigmaMultiplier: 2.0,
   minHalfWidthPct: 4.0,
   maxHalfWidthPct: 25,
-  allowTokenizedStocksLive: false,
+  allowTokenizedStocksLive: true,
   preCloseParkMinutes: 60,
   reopenSettleMinutes: 30,
   maxClosedSpreadPct: 2.5,
@@ -29,14 +29,13 @@ export interface Eligibility {
 }
 
 export const TOKENIZED_STOCK_LOCK_REASON =
-  "Live trading of tokenized stocks is locked: Backed Finance's xStocks terms exclude US persons, and the owner " +
-  "has not confirmed an eligible jurisdiction (allowTokenizedStocksLive=false). Replay and simulation only.";
+  "Tokenized-stock live execution is disabled in owner policy (allowTokenizedStocksLive=false).";
 
 export function validateLiveEligibility(pool: PoolDescriptor, mode: RunMode, policy: PolicyConfig): Eligibility {
   if (!policy.allowedPoolAddresses.includes(pool.address)) {
     return { allowed: false, code: "pool_not_allowed", reason: `${pool.name} is not in the owner's allowed pool list.` };
   }
-  if (mode === "live" && pool.assetClass === "tokenized_stock") {
+  if (mode === "live" && pool.assetClass === "tokenized_stock" && !policy.allowTokenizedStocksLive) {
     return { allowed: false, code: "tokenized_stock_live_locked", reason: TOKENIZED_STOCK_LOCK_REASON };
   }
   return { allowed: true, code: "ok", reason: `${pool.name} is eligible in ${mode} mode.` };

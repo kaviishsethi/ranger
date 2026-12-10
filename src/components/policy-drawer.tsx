@@ -1,7 +1,6 @@
 "use client";
 
 import { Switch } from "@base-ui/react/switch";
-import { Lock } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { SlideOver } from "./evidence-drawer";
@@ -53,12 +52,16 @@ const groups: { title: string; fields: Field[] }[] = [
 const fields = groups.flatMap((g) => g.fields);
 
 function toForm(policy: Policy) {
-  return Object.fromEntries(fields.map((f) => [f.key, String(Number(policy[f.key]) / (f.scale ?? 1))])) as Record<string, string>;
+  return {
+    numbers: Object.fromEntries(fields.map((f) => [f.key, String(Number(policy[f.key]) / (f.scale ?? 1))])),
+    allowTokenizedStocksLive: policy.allowTokenizedStocksLive,
+  };
 }
 
-export function PolicyDrawer({ open, onOpenChange, initialPolicy, pools, execution }: {
+export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools, execution }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onSaved: () => void;
   initialPolicy: Policy;
   pools: Position[];
   execution: Overview["execution"];
@@ -90,10 +93,13 @@ export function PolicyDrawer({ open, onOpenChange, initialPolicy, pools, executi
   }, [open]);
 
   async function save() {
-    const update: Record<string, unknown> = { allowedPoolAddresses: pools.map((p) => p.address).filter((a) => allowed.has(a)) };
+    const update: Record<string, unknown> = {
+      allowedPoolAddresses: pools.map((p) => p.address).filter((a) => allowed.has(a)),
+      allowTokenizedStocksLive: form.allowTokenizedStocksLive,
+    };
     for (const f of fields) {
-      const value = Number(form[f.key]);
-      if (form[f.key].trim() === "" || !Number.isFinite(value)) {
+      const value = Number(form.numbers[f.key]);
+      if (form.numbers[f.key].trim() === "" || !Number.isFinite(value)) {
         setError(`${f.label} needs a number.`);
         return;
       }
@@ -104,6 +110,7 @@ export function PolicyDrawer({ open, onOpenChange, initialPolicy, pools, executi
     try {
       const saved = await fetchJson<Policy>("/api/policy", { method: "PUT", body: JSON.stringify(update) });
       load(saved);
+      onSaved();
       toast.success("Policy saved", { description: "The next check runs under these limits." });
       onOpenChange(false);
     } catch (caught) {
@@ -140,18 +147,9 @@ export function PolicyDrawer({ open, onOpenChange, initialPolicy, pools, executi
       }
     >
       <div className="flex flex-col gap-6">
-        <section className="flex flex-col gap-3 rounded-[12px] bg-raised p-4 shadow-[inset_0_0_0_1px_var(--color-line)]">
-          <div className="flex items-start gap-3">
-            <Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-amber" />
-            <div className="flex flex-col gap-1">
-              <span className="text-[15px] font-[480] text-ink">Tokenized stocks live execution: Locked — US-person exclusion</span>
-              <span className="text-[13.5px] leading-[1.45] text-ink-soft">
-                Backed Finance’s xStocks terms exclude US persons. Stock pools run in replay and simulation only; changing
-                this is a code change, not a setting.
-              </span>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
+        <section className="rounded-[12px] border border-line bg-raised px-4 pt-4 pb-2">
+          <h3 className="m-0 text-[15px] font-[480] text-ink">Execution status</h3>
+          <div className="mt-2 mb-3 flex flex-wrap gap-2">
             <StatusPill tone={execution.privyConfigured ? "green" : "hollow"}>
               Privy policy signer · {execution.privyConfigured ? "configured, revocable" : "not configured"}
             </StatusPill>
@@ -159,6 +157,11 @@ export function PolicyDrawer({ open, onOpenChange, initialPolicy, pools, executi
               Live trading · {execution.liveTradingEnabled ? "enabled" : "off"}
             </StatusPill>
           </div>
+          <ToggleRow
+            label="Allow tokenized stocks in live / propose"
+            checked={form.allowTokenizedStocksLive}
+            onChange={(checked) => setForm((prev) => ({ ...prev, allowTokenizedStocksLive: checked }))}
+          />
         </section>
 
         {groups.map((group) => (
@@ -170,9 +173,9 @@ export function PolicyDrawer({ open, onOpenChange, initialPolicy, pools, executi
                 id={`policy-${f.key}`}
                 label={f.label}
                 unit={f.unit}
-                value={form[f.key]}
+                value={form.numbers[f.key]}
                 step={f.integer ? 1 : "any"}
-                onChange={(value) => setForm((prev) => ({ ...prev, [f.key]: value }))}
+                onChange={(value) => setForm((prev) => ({ ...prev, numbers: { ...prev.numbers, [f.key]: value } }))}
               />
             ))}
           </fieldset>
@@ -186,7 +189,7 @@ export function PolicyDrawer({ open, onOpenChange, initialPolicy, pools, executi
             <ToggleRow
               key={p.address}
               label={p.name}
-              hint={p.assetClass === "tokenized_stock" ? "Sim & Replay only" : p.category === "dead" ? "Dead pool" : undefined}
+              hint={!form.allowTokenizedStocksLive && p.assetClass === "tokenized_stock" ? "Sim & Replay only" : p.category === "dead" ? "Dead pool" : undefined}
               checked={allowed.has(p.address)}
               onChange={(checked) => setAllowed((prev) => {
                 const next = new Set(prev);

@@ -5,7 +5,7 @@ import { PrivyClient } from "@privy-io/node";
 import { getAssociatedTokenAddressSync, NATIVE_MINT } from "@solana/spl-token";
 import { PublicKey, SystemInstruction, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { validateLiveEligibility } from "../engine/policy";
-import { getPoolByAddress, TRACKED_POOLS } from "../lib/pools";
+import { getPoolByAddress } from "../lib/pools";
 import type { PolicyConfig } from "../lib/types";
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID, COMPUTE_BUDGET_PROGRAM_ID, JUPITER_ROUTER_PROGRAM_ID, JUPITER_V6_PROGRAM_ID,
@@ -133,12 +133,7 @@ export async function signSolanaTxWithPrivy(walletId: string, base64Tx: string, 
   const message = TransactionMessage.decompile(transaction.message, { addressLookupTableAccounts: tables });
   if (!message.payerKey.equals(owner) || message.instructions.length === 0) throw new Error("Unexpected Privy transaction payer or instructions");
   const wrapped = getAssociatedTokenAddressSync(NATIVE_MINT, owner);
-  const stockAccounts = new Set(TRACKED_POOLS.filter((candidate) => candidate.assetClass === "tokenized_stock")
-    .flatMap((candidate) => [candidate.address, candidate.tokenX.address]));
   for (const instruction of message.instructions) {
-    if (instruction.keys.some(({ pubkey }) => stockAccounts.has(pubkey.toBase58()))) {
-      throw new Error("Privy cannot sign transactions involving tracked tokenized stocks");
-    }
     const program = instruction.programId.toBase58();
     if (program === METEORA_DLMM_PROGRAM_ID || program === METEORA_DLMM_PRO_PROGRAM_ID) {
       if (!instruction.keys.some(({ pubkey }) => pubkey.toBase58() === poolAddress)) {

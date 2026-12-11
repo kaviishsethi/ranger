@@ -1,3 +1,4 @@
+import { deployableShare, type Mandate } from "../lib/portfolio";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -55,6 +56,7 @@ export interface Snapshot {
   manifestSha256: string;
   pools: SnapshotPool[];
   equities: Map<string, SnapshotEquity>;
+  stockIdentities: Map<string, { ticker: string; tokenId: string; endpoint: string }>;
   insights: InsightsFile;
 }
 
@@ -81,6 +83,19 @@ export function loadSnapshot(dir: string, verifyIntegrity = false): Snapshot {
       equities.set(pool.equityTicker, read<SnapshotEquity>(`equities/${pool.equityTicker}.json`));
     }
   }
+  // Only static identity joins from the snapshot. RWA market totals at fetch
+  // time must never become features in the historical training window.
+  const stockIdentities: Snapshot["stockIdentities"] = new Map();
+  for (const pool of TRACKED_POOLS) {
+    if (!pool.rwaId || !pool.equityTicker || stockIdentities.has(pool.tokenX.address)) continue;
+    const { data, endpoint } = read<{ endpoint: string; data: { id: string; symbol: string; asset_type: string;
+      tokens: { id: string; platforms?: { solana?: string } }[] } }>(`rwas/${pool.rwaId}.json`);
+    const token = data.tokens.find((item) => item.platforms?.solana === pool.tokenX.address);
+    if (!token?.id || data.id !== pool.rwaId || data.asset_type !== "stock" || data.symbol.toUpperCase() !== pool.equityTicker) {
+      throw new Error(`CoinGecko RWA identity mismatch for ${pool.name}`);
+    }
+    stockIdentities.set(pool.tokenX.address, { ticker: pool.equityTicker, tokenId: token.id, endpoint });
+  }
   const insights = read<InsightsFile>("insights.json");
   if (verifyIntegrity) {
     for (const file of Object.keys(manifest.files)) {
@@ -88,7 +103,7 @@ export function loadSnapshot(dir: string, verifyIntegrity = false): Snapshot {
       if (!checked.has(file)) readBytes(file);
     }
   }
-  return { dir, manifest, manifestSha256: createHash("sha256").update(manifestRaw).digest("hex"), pools, equities, insights };
+  return { dir, manifest, manifestSha256: createHash("sha256").update(manifestRaw).digest("hex"), pools, equities, stockIdentities, insights };
 }
 
 /** SOL/USD by hour: the SOL/USDC reference pool first, then the implied SOL price of every SOL-quoted pool. */
@@ -341,17 +356,20 @@ function startPosition(endowment: TokenAmounts, frame: MarketFrame, lowerPrice: 
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
-export function replayPool(framesData: PoolFrames, policy: PolicyConfig, startingCapitalUsd?: number) {
+export function replayPool(framesData: PoolFrames, policy: PolicyConfig, startingCapitalUsd?: number, mandate?: Mandate) {
   const { pool, frames, bars } = framesData;
   policy = resolveEffectivePolicy(policy, pool.address);
-  const capital = startingCapitalUsd ?? policy.maxCapitalPerPoolUsd;
+
   const dead = pool.category === "dead";
-  // All three strategies start from the same $10,000 endowment, half tokenX and half tokenY, at candle 0.
+  // Compare each strategy with holding the exact same starting inventory.
   const first = frames[0];
   const P0 = first.bar.close;
   const q0 = first.bar.quoteUsd;
-  const endowment: TokenAmounts = { x: capital / 2 / (P0 * q0), y: capital / 2 / q0 };
-  const managedShare = Math.min(1, policy.maxCapitalPerPoolUsd / capital);
+  if (mandate && pool.tokenX.address !== mandate.mint) throw new Error("Mandate mint mismatch");
+  const capital = mandate ? mandate.amount * P0 * q0 : startingCapitalUsd ?? policy.maxCapitalPerPoolUsd;
+  const endowment: TokenAmounts = mandate ? { x: mandate.amount, y: 0 } : { x: capital / 2 / (P0 * q0), y: capital / 2 / q0 };
+  const risk = mandate && { preserve: mandate.mandate === "preserve", stopUsd: capital * (1 - mandate.stopLossPct / 100) };
+  const managedShare = Math.min(mandate ? deployableShare(mandate.mandate) : 1, policy.maxCapitalPerPoolUsd / capital);
   let state = createAgentState(pool.address, 0, { x: endowment.x * managedShare, y: endowment.y * managedShare });
   if (managedShare < 1) state.reserve = { x: endowment.x * (1 - managedShare), y: endowment.y * (1 - managedShare) };
   const receipts: AgentReceipt[] = [];
@@ -381,7 +399,7 @@ export function replayPool(framesData: PoolFrames, policy: PolicyConfig, startin
       staticFeeCapitalSum += value;
       if (P >= staticPosition.lowerPrice && P <= staticPosition.upperPrice) staticInRangeBars++;
     }
-    const step = evaluatePositionStep(state, frame, policy);
+    const step = evaluatePositionStep(state, frame, policy, risk);
     agentFeeCapitalSum += step.marks.feeCapitalUsd;
     if (step.receipt) {
       receipts.push(step.receipt);
@@ -554,7 +572,7 @@ export function auditDecisions(replay: PoolReplay, policy: PolicyConfig, recente
   const out: AuditEntry[] = [];
   for (const { receipt, index, previousPosition } of contexts) {
     const kind = receipt.action.kind;
-    if (!previousPosition || (kind !== "exit_danger" && kind !== "park_weekend" && kind !== "recenter")) continue;
+    if (!previousPosition || (kind !== "exit_danger" && kind !== "park_weekend" && kind !== "park_session" && kind !== "recenter")) continue;
     let horizonTs = receipt.ts + (kind === "recenter" ? recenterHorizonHours * hour : day);
     if (kind === "park_weekend") {
       const openTs = Date.parse(getUsMarketSession(receipt.ts * 1000).nextOpenIso) / 1000 + policy.reopenSettleMinutes * 60;

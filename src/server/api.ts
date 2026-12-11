@@ -1,6 +1,15 @@
 import { isObject } from "./http";
 import { LiveExecutionError, RuntimeConflictError, RuntimeInputError } from "./runtime-store";
 
+// Next may normalize a loopback IP to localhost in request.url. Match the
+// browser's actual Host as well, without accepting a different origin or port.
+export function sameOrigin(request: Request) {
+  const url = new URL(request.url);
+  const host = request.headers.get("host") ?? url.host;
+  const origin = request.headers.get("origin");
+  return origin === null || origin === url.protocol + "//" + host;
+}
+
 export async function readRequestObject(request: Request, emptyAllowed = false) {
   let body: unknown;
   try {

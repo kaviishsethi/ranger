@@ -47,6 +47,9 @@ describe("pool discovery", () => {
     expect(second.pools).toEqual([]);
     expect(second.screening.pools).toEqual([]);
     expect(fetch).not.toHaveBeenCalled();
+    const stocks = await GET(new Request("http://localhost/api/pools/discover?mode=snapshot"));
+    expect((await stocks.json()).screening.pools.map((p: { poolName: string }) => p.poolName).sort())
+      .toEqual(["NVDAx / SOL", "NVDAx / USDC"]);
     const response = await GET(new Request("http://localhost/api/pools/discover?scope=tracked"));
     expect((await response.json()).screening.pools).toHaveLength(11);
   });

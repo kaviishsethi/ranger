@@ -8,20 +8,18 @@ import { isoDay, usd, usdCompact } from "@/lib/format";
 import type { ScorecardPool } from "./types";
 
 // Each series differs in colour, weight and dash, so none relies on colour alone.
-// Copper 7.3:1, sage 7.1:1 and rose 6.7:1 against the ivory plate.
 export const series = [
-  { key: "agent", label: "Ranger agent", short: "Agent", color: "#7a421a", width: 2.5, dash: undefined },
-  { key: "hold", label: "50/50 hold", short: "50/50 hold", color: "#3e5938", width: 1.75, dash: "4 3" },
-  { key: "staticRange", label: "Static ±10% range", short: "Static ±10%", color: "#8f3b36", width: 1.6, dash: "8 4" },
+  { key: "agent", label: "Ranger agent", short: "Agent", color: "#07835e", width: 2.5, dash: undefined },
+  { key: "hold", label: "50/50 hold", short: "Hold", color: "#3d6ec2", width: 1.75, dash: "4 3" },
+  { key: "staticRange", label: "Static ±10% range", short: "Static", color: "#b96321", width: 1.6, dash: "8 4" },
 ] as const;
 
 type Point = ScorecardPool["equityCurve"][number];
 
-const AXIS_TEXT = "#4d4330"; // muted ink: 8.9:1 on the ivory plate.
-// Rules and the cursor guide: #7d643c is 5.1:1 and #6f5836 is 6.1:1 on the ivory plate.
-const RULE = "#7d643c";
-const CURSOR = "#6f5836";
-const PAPER = "#faf4e6";
+const AXIS_TEXT = "#566962";
+const RULE = "#879990";
+const CURSOR = "#385c51";
+const PAPER = "#ffffff";
 const monthDay = (ts: number) => new Date(ts * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const stamp = (ts: number) => `${isoDay(ts)} ${new Date(ts * 1000).toISOString().slice(11, 16)} UTC`;
 
@@ -81,7 +79,7 @@ function PointerLayer({ points, onIndex, onLeave }: { points: Point[]; onIndex: 
 }
 
 /**
- * Equity curves on an engraved parchment plate. One readout above the plot shows the final values by default and
+ * Equity curves. One readout above the plot shows the final values by default and
  * follows the pointer, a touch drag, or the keyboard (←/→, Shift for ten-fold steps, Home/End) once the chart has
  * focus. The last deliberate input owns the cursor: moving the pointer takes it back from the keys at once, and an
  * arrow key takes it from the pointer without a blur. The chart is a single tab stop.
@@ -120,31 +118,31 @@ export function EquityChart({ points, start, controls, footnote }: {
   }
 
   return (
-    <div className="plate-framed px-4 pt-4 pb-4 sm:px-7 sm:pt-6 sm:pb-5">
+    <div className="surface px-4 pt-4 pb-4 sm:px-7 sm:pt-6 sm:pb-5">
       <div className="relative flex flex-col gap-3 sm:gap-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           {controls}
           <div className="flex flex-col gap-1.5 lg:items-end">
             {/* On a phone the x-axis already spans the dates, so this line moves below the plot (see the stamp there). */}
             <span className="num flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-ink-soft max-sm:hidden">
-              <span className="font-semibold text-ink">{monthDay(first.ts)} – {monthDay(points[lastIndex].ts)}</span>
+              <span className="font-semibold text-ink">{isoDay(first.ts)} – {isoDay(points[lastIndex].ts)}</span>
               <span aria-hidden className="text-muted">·</span>
-              <span className="font-mono text-[12.5px] text-muted">{marked ? stamp(point.ts) : `Final ${stamp(point.ts)}`}</span>
+              <span className="font-mono text-[12px] text-muted">{marked ? stamp(point.ts) : `Final ${stamp(point.ts)}`}</span>
               <span aria-hidden className="text-muted">·</span>
               <span className="inline-flex items-center gap-1.5">
                 <Swatch color={RULE} dash="5 4" width={1} />
                 {usd(start, { whole: true })} start
               </span>
             </span>
-            <ul className="m-0 grid list-none grid-cols-3 gap-x-3 gap-y-1 p-0 text-[14px] sm:flex sm:flex-wrap sm:gap-x-6" aria-label="Legend with values at the marked hour">
+            <ul className="m-0 grid list-none grid-cols-3 gap-x-3 gap-y-1 p-0 text-[12px] sm:flex sm:flex-wrap sm:gap-x-5 sm:text-[14px]" aria-label="Legend with values at the marked hour">
               {series.map((s) => (
                 <li key={s.key} className="flex min-w-0 flex-col gap-0.5 text-ink-soft sm:flex-row sm:items-center sm:gap-2.5">
-                  <span className="flex items-center gap-2">
+                  <span className="flex items-center gap-1.5 sm:gap-2">
                     <Swatch color={s.color} dash={s.dash} width={s.width} />
                     <span className="sm:hidden">{s.short}</span>
                     <span className="max-sm:hidden">{s.label}</span>
                   </span>
-                  <span className="num font-serif font-medium text-ink">{usd(point[s.key])}</span>
+                  <span className="num font-medium text-ink">{usd(point[s.key])}</span>
                 </li>
               ))}
             </ul>
@@ -163,7 +161,7 @@ export function EquityChart({ points, start, controls, footnote }: {
         >
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={points} margin={{ top: 10, right: 22, bottom: 2, left: 0 }} accessibilityLayer={false}>
-              <CartesianGrid vertical={false} stroke="rgba(140,114,72,0.22)" />
+              <CartesianGrid vertical={false} stroke="rgba(40,72,62,0.12)" />
               <XAxis
                 dataKey="ts"
                 type="number"
@@ -230,7 +228,7 @@ export function EquityChart({ points, start, controls, footnote }: {
         </div>
         {/* Below the plot on a phone, so scrubbing never shifts the chart under the finger. */}
         <p className="num m-0 -mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-ink-soft sm:hidden">
-          <span className="font-mono text-[12.5px] text-muted">{marked ? stamp(point.ts) : `Final ${stamp(point.ts)}`}</span>
+          <span className="font-mono text-[12px] text-muted">{marked ? stamp(point.ts) : `${isoDay(first.ts)} – ${isoDay(points[lastIndex].ts)}`}</span>
           <span aria-hidden className="text-muted">·</span>
           <span className="inline-flex items-center gap-1.5">
             <Swatch color={RULE} dash="5 4" width={1} />

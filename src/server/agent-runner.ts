@@ -52,7 +52,7 @@ function publicKeys(value: unknown): PublicKey[] {
   }
 }
 
-function proposalConfig(envName: string) {
+export function proposalConfig(envName: string) {
   const value = process.env[envName];
   if (!value) return {};
   try {
@@ -67,7 +67,7 @@ function proposalConfig(envName: string) {
   throw new RuntimeInputError(`${envName} must map tracked pool addresses to arrays of public keys.`);
 }
 
-function markOnchainPosition(positions: OnchainLpPosition[], frame: MarketFrame, currentPrice: number) {
+export function markOnchainPosition(positions: OnchainLpPosition[], frame: MarketFrame, currentPrice: number) {
   const { pool, bar } = frame;
   const x = positions.reduce((total, position) => total + Number(position.totalXAmount), 0) / 10 ** pool.tokenX.decimals;
   const y = positions.reduce((total, position) => total + Number(position.totalYAmount), 0) / 10 ** pool.tokenY.decimals;
@@ -100,6 +100,8 @@ export async function runAgentCycle(options: RunAgentOptions = {}, store = runti
   if (mode !== "propose" && mode !== "live") throw new RuntimeInputError("Invalid execution mode.");
   const pools = resolvePools(options.poolAddresses);
   const policy = store.readPolicy();
+  const portfolio = store.readPortfolio();
+  if (portfolio && mode === "live") throw new LiveExecutionError("Live signing is locked while an asset plan is active.");
   validateExecutionMode(mode, pools, policy);
   const owner = getProposalOwner();
   const signers = owner ? proposalConfig("SOLANA_POSITION_SIGNERS") : {};
@@ -141,7 +143,7 @@ export async function runAgentCycle(options: RunAgentOptions = {}, store = runti
           }
         }
         if (issues.length) sourceIssues.push({ poolAddress: pool.address, messages: issues });
-        const capital = effective.maxCapitalPerPoolUsd;
+        const capital = portfolio ? 0 : effective.maxCapitalPerPoolUsd;
         // Size a new proposal from the policy budget at the latest completed bar.
         const before = onchain?.state ?? createAgentState(pool.address, 0, {
           x: capital / 2 / frame.bar.usdClose,
@@ -159,7 +161,7 @@ export async function runAgentCycle(options: RunAgentOptions = {}, store = runti
           evidence: [...evidence, ...step.signals.evidence],
         };
         evaluated++;
-        if (!step.receipt) return;
+        if (!step.receipt || portfolio) return;
         const receipt: RuntimeReceipt = {
           ...step.receipt, evidence: [...step.receipt.evidence, ...evidence], mode,
         };
@@ -175,6 +177,7 @@ export async function runAgentCycle(options: RunAgentOptions = {}, store = runti
         if (mode === "live" && receipt.proposal.status !== "incomplete") {
           const signed = [];
           for (const transaction of receipt.proposal.transactions) {
+            if (store.readPortfolio()) throw new LiveExecutionError("An active asset plan blocks standalone signing.");
             const signedBase64Tx = await signSolanaTxWithPrivy(undefined, transaction.base64Tx, pool.address, policy)
               .catch(() => { throw new Error("Privy could not sign the proposed transaction sequence."); });
             signed.push({ ...transaction, signedBase64Tx });

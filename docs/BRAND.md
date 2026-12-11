@@ -1,78 +1,26 @@
-# Ranger: brand
+# Ranger visual identity
 
-Decided December 10, 2026. The product keeps the name **Ranger** (after exploring the Stillwatch candidate name in Rounds 1–2, the owner kept **Ranger** alongside the winning Round 2 stepped-bracket mark). Code reads every brand value (name, tagline, memo prefix, the mark's colors) from [`src/lib/brand.ts`](../src/lib/brand.ts). The dashboard palette lives in the `@theme` tokens of [`src/app/globals.css`](../src/app/globals.css).
+Ranger watches Meteora liquidity across market sessions. The two peaks in the mark echo the edges of a range.
 
-> **Tagline:** Keeps your Meteora liquidity in range — even while Wall Street sleeps.
+## Assets
 
-**Why the name:** a quiet, autonomous night watch over positions. The agent keeps watch while the reference market is
-closed and acts on its own, calmly, from data.
-
-## The mark
-
-| File | Use |
-| --- | --- |
-| [`public/logo.svg`](../public/logo.svg) | Light contexts: README in light mode, print, paper. Fixed light colors. |
-| [`public/logo-dark.svg`](../public/logo-dark.svg) | Dark contexts: README in dark mode (GitHub `<picture>`), dark slides. Fixed night colors. |
-| [`public/favicon.svg`](../public/favicon.svg) | Browser tab. Adapts to the OS light or dark setting. |
-| `Mark` in [`src/components/ui.tsx`](../src/components/ui.tsx) | The dashboard header. Inline SVG in the night colors, no file request. |
-
-All four draw the same two paths on a `0 0 64 64` viewBox. Every edge sits on the 4-unit grid (one pixel at 16px),
-with no curves, rotation, gradients or opacity. Nothing is drawn outside `[4, 60]`, which leaves a 1px margin at 16px.
-
-- **Range brackets (ink):** two staggered rails. The upper rail is left-aligned with a downward return, and the lower
-  rail is right-aligned with an upward return. The stagger gives a 180° rotational balance instead of a mirrored
-  viewfinder.
-- **Watch line (accent):** 8 units thick, twice the bracket weight. Inside the brackets it is solid with one 24-unit
-  step on the `28..36` axis: the gap at Monday's open, and the range recentering on it. Outside the brackets it is a
-  single dash on each side: the price still moving while the market is closed.
-
-The full geometry and its clearances are in
-[`brand-candidates/round2/README.md`](brand-candidates/round2/README.md#stillwatch-step-round2-stillwatch-stepsvg).
-
-### Why fixed-color files
-
-`prefers-color-scheme` inside an SVG follows the viewer's OS, not the page behind it. A logo with a dark-mode query
-would switch to light brackets on a light README for anyone whose OS is dark, and the brackets would vanish. So:
-
-- **`logo.svg` and `logo-dark.svg` have fixed colors and no media query.** Each picks one surface. Their colors are
-  `color` presentation attributes on the `.ink` and `.accent` paths, which paint with `currentColor`. Neither file has
-  a `<style>` block or an `id`, so they can be inlined without leaking global CSS or clashing ids, and page CSS on
-  `.ink` / `.accent` overrides their colors. The README picks between them with
-  `<picture><source media="(prefers-color-scheme: dark)" srcset="public/logo-dark.svg">`, which follows GitHub's theme.
-- **`favicon.svg` keeps the media query**, because a browser tab does follow the OS theme.
+- Use [the green mark](../public/logo.svg) on light backgrounds, [the light mark](../public/logo-dark.svg) on dark backgrounds and [the favicon](../public/favicon.svg) in browser tabs.
+- The dashboard serves [Geist](../src/app/fonts/OFL.txt) locally. Tabular digits align amounts. Reserve monospace for addresses and technical evidence.
+- The [token images](../public/tokens/) come from the CoinGecko image URLs in the v1 snapshot. The pair names remain visible beside them.
 
 ## Colors
 
-### The mark
+The [dashboard theme](../src/app/globals.css) defines the palette. Charcoal identifies the primary action. Green marks positive changes and in-range prices. Each position carries a text label alongside its status color. In the range diagram a dark marker locates the last observed price within or outside the green band. Replay charts distinguish strategies by line pattern as well as color.
 
-| Token (`BRAND.colors`) | Hex | Role | vs paper `#F4F1EA` | vs white | vs ground `#171721` |
-| --- | --- | --- | --- | --- | --- |
-| `ink` | `#15202B` | Brackets on light (`logo.svg`, favicon light) | **14.62** | **16.49** | not used |
-| `accentLight` | `#A44908` | Ochre watch line on light | **5.27** | **5.94** | not used |
-| `accentDark` | `#F0A830` | Amber watch line on dark (`logo-dark.svg`, dashboard, favicon dark) | not used | not used | **8.76** |
-| `paper` | `#F4F1EA` | Light surface; brackets in the dark favicon | n/a | n/a | n/a |
-| (dashboard `ink`) | `#ededf3` | Brackets on dark (`logo-dark.svg`, dashboard `Mark`) | not used | not used | **15.25** |
+## Data labels
 
-### The dashboard
-
-The active dashboard uses the Belle Époque botanical lithograph palette extracted in `taste/mucha-nouveau/` and defined in [`src/app/globals.css`](../src/app/globals.css):
-
-| Token | Hex | Role |
-| --- | --- | --- |
-| `ground` | `#d8ddc5` | Botanical sage-linen page mat |
-| `raised` / `panel` | `#faf4e6` / `#e8dcbf` | Sunlit ivory ledger plates, drawers, controls / muted parchment |
-| `ink` / `ink-soft` / `muted` | `#261b12` / `#3f3022` / `#4d4330` | Sepia headings, body text, and labels |
-| `line-strong` / `gilt` | `#7d643c` / `#b58e54` | Engraved control rules and antique gilt framing |
-| `accent` | `#7a421a` | Burnished copper primary action (one primary control per screen) |
-| `green` / `coral` / `amber` | `#3e5938` / `#8f3b36` / `#6b4814` | Botanical sage gains, Venetian rose danger/losses, antique amber market hours |
-
-All foreground/background pairs meet WCAG 2.x contrast (≥4.5:1 body, ≥7:1 on primary actions). Depth comes from double-ruled `.plate-framed` ivory plates with antique gilt hairlines, never generic drop shadows.
+Explore opens with the [mountain illustration](../public/ranger-range.svg) and a searchable asset directory. Put connected holdings first. Keep historical share prices in the replay benchmarks. Keep Connect wallet visible in the header. Show allocation limits before a plan starts. Label simulations and wallet observations separately. Keep the proposed split distinct from observed value, and use the original token quantity as the holding benchmark. The Pools view shows capital only in pool details, labeled by source. Activity explains manual checks. Historical results belong in Backtests.
 
 ## Onchain memos
 
 Receipts written onchain start with `BRAND.memoPrefix` (`ranger`), so anyone can filter the agent's history.
 
-## How the name and mark were chosen
+## Archive of earlier names and marks
 
 ### 1. Names rejected for clashes (checked on the web)
 

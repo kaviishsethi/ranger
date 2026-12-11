@@ -134,7 +134,7 @@ export function applyPolicyUpdate(policy: PolicyConfig, update: unknown): Policy
     for (const [address, profile] of Object.entries(next.strategyProfiles)) {
       if (profile.ownerPolicySha256 !== ownerHash) continue;
       try {
-        active[address] = { ...profile, overrides: validatedOverrides(profile.overrides, next) };
+        active[address] = { ...profile, overrides: validatedOverrides(profile.overrides, next, address) };
       } catch {
         // Invalidate profiles whose bounds are no longer valid under the updated owner policy.
       }
@@ -145,9 +145,9 @@ export function applyPolicyUpdate(policy: PolicyConfig, update: unknown): Policy
   return next;
 }
 
-function validatedOverrides(overrides: unknown, policy: PolicyConfig) {
+function validatedOverrides(overrides: unknown, policy: PolicyConfig, address: string) {
   try {
-    return validatePoolOverrides(overrides, policy);
+    return validatePoolOverrides(overrides, policy, address);
   } catch (error) {
     throw new RuntimeInputError(error instanceof Error ? error.message : "Invalid strategy profile overrides");
   }
@@ -164,7 +164,7 @@ function readStrategyProfile(address: string, value: unknown, policy: PolicyConf
       typeof approvedAt !== "string" || !Number.isFinite(Date.parse(approvedAt))) {
     throw new RuntimeInputError("Invalid stored strategy approval metadata");
   }
-  return { profileId: id, proposalId, title, overrides: validatedOverrides(overrides, policy),
+  return { profileId: id, proposalId, title, overrides: validatedOverrides(overrides, policy, address),
     snapshotSha256, ownerPolicySha256, scorecardSha256, approvedAt };
 }
 
@@ -235,6 +235,11 @@ export function createRuntimeStore(root = path.resolve("data/runtime")) {
   const policyFile = path.join(root, "policy.json");
   const strategistFile = path.join(root, "strategist.json");
   const lockDir = path.join(root, ".write-lock");
+  const portfolioFile = path.join(root, "portfolio.json");
+  function readPortfolio(): import("./portfolio").PortfolioRecord | null {
+    const raw = readText(portfolioFile);
+    return raw ? JSON.parse(raw) : null;
+  }
 
   function readState(): RuntimeState {
     const text = readText(stateFile);
@@ -303,6 +308,21 @@ export function createRuntimeStore(root = path.resolve("data/runtime")) {
   return {
     readState,
     readPolicy,
+    readPortfolio,
+    savePortfolio: (previous: ReturnType<typeof readPortfolio>, next: ReturnType<typeof readPortfolio>, policy: PolicyConfig) =>
+      writeLocked(() => {
+        const current = readPortfolio();
+        // A crossed stop wins over a concurrent normal check on the same plan.
+        // It cannot resurrect a reset plan, or replace the original trigger time.
+        const latch = next?.plan.stoppedAt && current && !current.plan.stoppedAt &&
+          current.plan.id === previous?.plan.id && current.plan.id === next.plan.id;
+        if ((!latch && current?.revision !== previous?.revision) || JSON.stringify(readPolicy()) !== JSON.stringify(policy)) {
+          throw new RuntimeConflictError("Your plan or policy changed. Refresh before continuing.");
+        }
+        const content = JSON.stringify(next);
+        if (Buffer.byteLength(content) > 1_000_000) throw new RuntimeInputError("Portfolio report is too large.");
+        atomicWrite(portfolioFile, content);
+      }),
     readReceipts: () => {
       for (let attempt = 0; attempt < 3; attempt++) {
         const state = readState();

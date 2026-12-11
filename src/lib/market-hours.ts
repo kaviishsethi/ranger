@@ -1,4 +1,4 @@
-import type { MarketSessionState } from "./types";
+import type { EquityRefBar, MarketSessionState } from "./types";
 
 const timeZone = "America/New_York";
 const dayMs = 86_400_000;
@@ -159,4 +159,12 @@ export function minutesUntilRegularClose(tsMs: number): number | null {
 
 export function minutesSinceRegularOpen(tsMs: number): number | null {
   return getUsMarketSession(tsMs).minutesSinceOpen;
+}
+
+/** Reference timestamps mark the start, including the shortened last regular bar. */
+export function equityBarEnd(bar: EquityRefBar): number {
+  if (bar.session === "post") return bar.ts + 3600;
+  const { nextOpenIso, nextCloseIso } = getUsMarketSession(bar.ts * 1000);
+  const boundary = bar.session === "pre" ? nextOpenIso : nextCloseIso;
+  return Math.min(bar.ts + 3600, Date.parse(boundary) / 1000);
 }

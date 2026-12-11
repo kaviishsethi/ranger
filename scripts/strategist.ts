@@ -37,7 +37,15 @@ async function main() {
     }
     console.log(`Wrote ${path.relative(process.cwd(), COMMITTED_DOSSIER_PATH)} (${bytes} bytes)`);
   }
-  console.table(dossier.proposals.map((proposal) => ({
+  if (dossier.research) {
+    const { trials, selectedTrialId, rationale } = dossier.research;
+    console.table(trials.map(({ trialId, title, overrides, train }) => ({
+      trialId, title, ...overrides.blueprint, trainDeltaUsd: train.deltaVsDefaultUsd,
+      drawdownUsd: train.candidateMaxDrawdownUsd, nominated: trialId === selectedTrialId,
+    })));
+    console.log(selectedTrialId ? `Nominated trial ${selectedTrialId}` : "No nomination", rationale);
+  }
+  if (dossier.proposals.length) console.table(dossier.proposals.map((proposal) => ({
     pool: proposal.poolName, proposal: proposal.proposalId, train: proposal.trainDeltaVsDefaultUsd,
     test: proposal.testDeltaVsDefaultUsd, full: proposal.full.deltaVsDefaultUsd,
     offsets: proposal.positiveOffsets, verdict: proposal.verdict,

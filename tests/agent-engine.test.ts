@@ -12,6 +12,7 @@ import {
 } from "../src/engine/agent";
 import { openPosition } from "../src/engine/lp-math";
 import { DEFAULT_POLICY, validateLiveEligibility } from "../src/engine/policy";
+import { rangeWidths } from "../src/engine/strategy";
 import { evaluateSignals } from "../src/engine/signals";
 import { getPoolByAddress, TRACKED_POOLS } from "../src/lib/pools";
 import type { MarketFrame, PairBar, PolicyConfig, PoolDescriptor } from "../src/lib/types";
@@ -564,5 +565,166 @@ describe("exit-cost-aware positions", () => {
     });
     expect(step.receipt?.memo).toMatch(/\|exit_capacity$/);
     expect(step.nextState.idle).toEqual(state.idle);
+  });
+});
+
+describe("composable pool strategies", () => {
+  const now = sec("2026-02-04T16:00:00Z");
+  const idle = createAgentState(SOL_USDC.address, 0, { x: 50, y: 5000 });
+  const basic = { entry: "immediate", range: "centered", recenter: "breakout" } as const;
+  const start = evaluatePositionStep(idle, frame(SOL_USDC, path(now, Array(30).fill(100))), policy).nextState;
+
+  it("waits for two rises and ignores missing and zero-volume prints on entry", () => {
+    const recovery = { ...policy, blueprint: { ...basic, entry: "recovery" } } as const;
+    const check = (bars: PairBar[]) => evaluatePositionStep(idle, frame(SOL_USDC, bars), recovery);
+    expect(check(path(now, [100, 99, 100])).receipt?.memo).toMatch(/await_recovery$/);
+    expect(check(path(now, [98, 99, 100])).action.kind).toBe("open");
+    for (const change of [{ synthetic: true }, { volumeUsd: 0 }, { ts: now }]) {
+      const bars = path(now, [98, 99, 100]);
+      Object.assign(bars[1], change);
+      expect(check(bars).nextState.idle).toEqual(idle.idle);
+    }
+  });
+
+  it("takes opposite inventory and bin tilts on the same traded move, including Pro tick alignment", () => {
+    const bars = path(now, [90, ...Array(24).fill(100)]);
+    const market = frame(PRO, bars);
+    market.fees.tickSpacing = 10;
+    const open = (range: "trend" | "reversion" | "centered") => evaluatePositionStep(
+      { ...idle, poolAddress: PRO.address }, market, { ...policy, blueprint: { ...basic, range } },
+    ).nextState.position!;
+    const trend = open("trend");
+    const fade = open("reversion");
+    expect(trend.lowerBinId).toBeGreaterThan(fade.lowerBinId);
+    expect(trend.upperBinId).toBeGreaterThan(fade.upperBinId);
+    expect(trend.x0).toBeGreaterThan(fade.x0);
+    expect(trend.lowerBinId / 10).toBe(Math.floor(trend.lowerBinId / 10));
+    expect(fade.upperBinId / 10).toBe(Math.floor(fade.upperBinId / 10));
+    bars[0].synthetic = true;
+    expect(open("trend")).toEqual(open("centered"));
+  });
+
+  it("separates a first breakout, same-side confirmation and an anchored band in both modes", () => {
+    for (const mode of ["live", "replay"] as const) {
+      const step = (recenter: "breakout" | "confirmed" | "anchor", bars: PairBar[]) =>
+        evaluatePositionStep(start, frame(SOL_USDC, bars, { mode }), { ...policy, blueprint: { ...basic, recenter } });
+      const end = now + 24 * hour;
+      const first = path(end, [100, 110]);
+      expect(step("breakout", first).action.kind).toBe("recenter");
+      expect(step("confirmed", first).receipt?.memo).toMatch(/await_confirmation$/);
+      expect(step("confirmed", path(end, [90, 110])).action.kind).toBe("skip_policy");
+      const both = path(end, [109, 110]);
+      expect(step("confirmed", both).action.kind).toBe("recenter");
+      const unknownUpdate = { ...start, lastRebalanceAt: null, position: { ...start.position!, openedAt: end } };
+      expect(evaluatePositionStep(unknownUpdate, frame(SOL_USDC, both, { mode }),
+        { ...policy, blueprint: { ...basic, recenter: "confirmed" } }).action.kind).toBe("recenter");
+      expect(step("anchor", both).nextState.position).toEqual(start.position);
+      both[0].synthetic = true;
+      expect(step("confirmed", both).action.kind).toBe("skip_policy");
+      expect(step("anchor", path(end, Array(24).fill(110), 0)).action.kind).toBe("exit_danger");
+    }
+  });
+
+  it("keeps stock weekend protection ahead of the anchor and entry rules", () => {
+    const friday = sec("2026-02-06T20:00:00Z");
+    const step = evaluatePositionStep({ ...start, poolAddress: NVDAX_USDC.address },
+      frame(NVDAX_USDC, path(friday, Array(24).fill(110))),
+      { ...policy, blueprint: { entry: "recovery", range: "trend", recenter: "anchor" } });
+    expect(step.action.kind).toBe("park_weekend");
+  });
+});
+
+describe("tokenized equity sessions", () => {
+  const regular: PolicyConfig = { ...policy, blueprint: {
+    equitySession: "regular_only", entry: "immediate", range: "reference", recenter: "confirmed",
+  } };
+  const post: PolicyConfig = { ...regular, blueprint: { ...regular.blueprint!, equitySession: "confirmed_post" } };
+  const initial = createAgentState(NVDAX_USDC.address, 0, { x: 50, y: 5000 });
+  function at(iso: string) {
+    const ts = sec(iso);
+    const f = frame(NVDAX_USDC, path(ts, Array(25).fill(100)));
+    f.equity!.lastRegularClose!.ts = ts - hour;
+    return f;
+  }
+  const open = () => evaluatePositionStep(initial, at("2026-02-04T16:00:00Z"), regular).nextState;
+  function afterHours() {
+    const f = at("2026-02-04T22:00:00Z");
+    const bar = f.equity!.lastRegularClose!;
+    bar.ts = sec("2026-02-04T20:30:00Z");
+    f.equity!.latestExtended = { ...bar, session: "post", ts: f.ts - hour };
+    return f;
+  }
+
+  it("opens a base-only band, stops on combined portfolio equity and never reopens a stopped position", () => {
+    const state = createAgentState(NVDAX_USDC.address, 0, { x: 10, y: 0 });
+    state.reserve = { x: 90, y: 0 };
+    const risk = { preserve: true, stopUsd: 9200 };
+    const entered = evaluatePositionStep(state, at("2026-02-04T16:00:00Z"), regular, risk);
+    expect(entered.action.kind).toBe("open");
+    expect(entered.nextState.position?.lowerPrice).toBeGreaterThan(100);
+    expect(entered.nextState.position?.y0).toBe(0);
+    expect(entered.nextState.ledger.swapCostsUsd).toBe(0);
+    const stopped = evaluatePositionStep(entered.nextState, at("2026-02-04T17:00:00Z"), regular,
+      { ...risk, portfolioUsd: 9199 });
+    expect(stopped.action.kind).toBe("close");
+    expect(stopped.nextState.reserve?.x).toBe(90);
+    expect(stopped.nextState.idle?.x).toBeCloseTo(10);
+    const recovered = evaluatePositionStep(stopped.nextState, at("2026-02-05T16:00:00Z"), regular, risk);
+    expect(recovered.nextState.status).toBe("blocked");
+    expect(recovered.nextState.position).toBeNull();
+  });
+
+  it("parks unswapped before a close and requires a settled session with fresh prices for re-entry", () => {
+    const parked = evaluatePositionStep(open(), at("2026-02-04T20:00:00Z"), regular);
+    expect(parked.action.kind).toBe("park_session");
+    expect(parked.nextState.idle!.x).toBeGreaterThan(0);
+    expect(parked.nextState.idle!.y).toBeGreaterThan(0);
+    expect(evaluatePositionStep(parked.nextState, afterHours(), post).action.kind).toBe("hold");
+    const next = at("2026-02-05T16:00:00Z");
+    expect(evaluatePositionStep(parked.nextState, next, regular).action.kind).toBe("reenter_open");
+    for (const offset of [-2 * hour, -hour / 2]) {
+      next.equity!.lastRegularClose!.ts = next.ts + offset;
+      expect(evaluatePositionStep(parked.nextState, next, regular).nextState.position).toBeNull();
+    }
+    next.equity!.lastRegularClose!.ts = next.ts - hour;
+    next.bar.synthetic = true;
+    expect(evaluatePositionStep(initial, next, post).nextState.position).toBeNull();
+  });
+
+  it("allows only existing LP at the close and requires fresh, aligned prints thereafter", () => {
+    const close = at("2026-02-04T21:00:00Z");
+    close.equity!.lastRegularClose!.ts = close.ts - hour / 2;
+    const before = evaluatePositionStep(open(), at("2026-02-04T20:00:00Z"), post);
+    const held = evaluatePositionStep(before.nextState, close, post);
+    expect(held.nextState.status).toBe("active");
+    expect(evaluatePositionStep(initial, afterHours(), post).nextState.position).toBeNull();
+    expect(evaluatePositionStep(held.nextState, afterHours(), post).action.kind).toBe("hold");
+    const f = afterHours();
+    f.equity!.latestExtended!.close = 104;
+    expect(evaluatePositionStep(held.nextState, f, post).action.kind).toBe("park_session");
+    f.equity!.latestExtended = null;
+    expect(evaluatePositionStep(held.nextState, f, post).action.kind).toBe("park_session");
+    f.equity!.lastRegularClose!.close = 104;
+    expect(evaluatePositionStep(held.nextState, f, post).action.kind).toBe("exit_danger");
+  });
+
+  it("respects early closes and weekend protection for both designs", () => {
+    for (const p of [regular, post]) {
+      expect(evaluatePositionStep(open(), at("2026-02-06T20:00:00Z"), p).action.kind).toBe("park_weekend");
+      expect(evaluatePositionStep(open(), at("2026-11-27T17:00:00Z"), p).action.kind).toBe("park_weekend");
+    }
+  });
+
+  it("converts USD stock prices to SOL per token before shifting and bounding both range edges", () => {
+    const ts = sec("2026-02-04T16:00:00Z");
+    const f = frame(TRACKED_POOLS[4], path(ts, Array(25).fill(2)).map(b => ({ ...b, quoteUsd: 50, usdClose: 100 })));
+    const ref = f.equity!.lastRegularClose!;
+    ref.ts = ts - hour;
+    ref.close = 102;
+    const widths = rangeWidths(f, "reference", 10, 4, 25);
+    expect(widths.down).toBeCloseTo(8);
+    expect(widths.up).toBeCloseTo(12);
+    ref.close = 70;
+    expect(rangeWidths(f, "reference", 10, 4, 25)).toEqual({ down: 25, up: 4 });
   });
 });

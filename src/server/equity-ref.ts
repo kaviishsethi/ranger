@@ -1,4 +1,4 @@
-import { getUsMarketSession } from "../lib/market-hours";
+import { equityBarEnd, getUsMarketSession } from "../lib/market-hours";
 import type { EquityRefBar, SourceResult } from "../lib/types";
 import { readArray, readJson, readNumber, readObject, request } from "./http";
 
@@ -52,13 +52,6 @@ export async function fetchYahooEquityBars(ticker: string, signal?: AbortSignal)
   };
 }
 
-function barEnd(bar: EquityRefBar): number {
-  if (bar.session === "post") return bar.ts + hourSec;
-  const { nextOpenIso, nextCloseIso } = getUsMarketSession(bar.ts * 1000);
-  const boundary = bar.session === "pre" ? nextOpenIso : nextCloseIso;
-  return Math.min(bar.ts + hourSec, Date.parse(boundary) / 1000);
-}
-
 function latestCompletedBar(
   bars: readonly EquityRefBar[], tsSec: number, regular: boolean,
 ): EquityRefBar | null {
@@ -66,7 +59,7 @@ function latestCompletedBar(
   for (const bar of bars) {
     if ((bar.session === "regular") === regular && bar.ts < tsSec &&
         (!latest || bar.ts > latest.ts) &&
-        (bar.ts + hourSec <= tsSec || barEnd(bar) <= tsSec)) {
+        (bar.ts + hourSec <= tsSec || equityBarEnd(bar) <= tsSec)) {
       latest = bar;
     }
   }

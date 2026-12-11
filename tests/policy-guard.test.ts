@@ -236,6 +236,9 @@ describe("execution policy", () => {
 describe("per-pool strategy overrides", () => {
   it("rejects loosened owner limits and crossed range bounds", () => {
     for (const overrides of [
+      { blueprint: null }, { blueprint: { range: "trend" } },
+      { blueprint: { entry: "immediate", range: "trend", recenter: "anchor", transaction: "bad" } },
+      { blueprint: { entry: "immediate", range: "trend", recenter: "ignore_exits" } },
       { maxCapitalPerPoolUsd: 10_001 }, { maxSwapCostBps: 51 }, { minRebalanceIntervalSec: 43_199 },
       { maxClosedSpreadPct: 2.6 }, { minDailyVolumeUsd: 499 }, { maxExitCostBps: 101 },
       { minHalfWidthPct: 26 }, { maxExitCostBps: 1_001 }, { droughtExitMode: "sell" },
@@ -253,6 +256,8 @@ it("keeps legacy owner policies readable, validates enforceExitCapacity, and rej
     await fs.writeFile(path.join(root, "policy.json"), '{"maxCapitalPerPoolUsd":2000}\n');
     const store = createRuntimeStore(root);
     expect(store.readPolicy()).toEqual({ ...DEFAULT_POLICY, maxCapitalPerPoolUsd: 2000 });
+    await expect(store.updatePolicy({ blueprint: { entry: "immediate", range: "trend", recenter: "anchor" } }))
+      .rejects.toThrow(/Unknown policy field/);
     await expect(store.updatePolicy({ strategyProfiles: { [cryptoPool.address]: {} } })).rejects.toThrow(/verified profile/);
     await expect(store.updatePolicy({ maxExitCostBps: 1001 })).rejects.toThrow(/maxExitCostBps/);
     await expect(store.updatePolicy({ enforceExitCapacity: "yes" })).rejects.toThrow(/enforceExitCapacity must be a boolean/);

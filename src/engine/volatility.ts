@@ -62,17 +62,18 @@ export interface BinRange {
   binCount: number;
 }
 
-/** Snaps [center × (1 − h), center × (1 + h)] outward to whole bins, keeping at least one bin on each side. */
+/** Snaps lower and upper distances outward to whole bins, keeping at least one bin on each side. */
 export function snapRangeToBins(
-  centerPrice: number, halfWidthPct: number, binStep: number, decimalsX = 0, decimalsY = 0,
+  centerPrice: number, halfWidthPct: number, binStep: number, decimalsX = 0, decimalsY = 0, upperWidthPct = halfWidthPct,
 ): BinRange {
   if (!(centerPrice > 0)) throw new Error("Center price must be positive");
   const h = clamp(halfWidthPct, 0, 99) / 100;
+  const up = clamp(upperWidthPct, 0, 99) / 100;
   const scale = lamportScale(decimalsX, decimalsY);
   const ln = Math.log(binFactor(binStep));
   const center = Math.round(Math.log(centerPrice * scale) / ln);
   const lowerBinId = Math.min(center - 1, Math.floor(Math.log(centerPrice * (1 - h) * scale) / ln));
-  const upperBinId = Math.max(center + 1, Math.ceil(Math.log(centerPrice * (1 + h) * scale) / ln));
+  const upperBinId = Math.max(center + 1, Math.ceil(Math.log(centerPrice * (1 + up) * scale) / ln));
   return {
     lowerBinId,
     upperBinId,

@@ -6,7 +6,7 @@ import type { ReactNode, RefObject } from "react";
 import { buttonClass } from "./ui";
 
 /**
- * Ivory parchment sheet from the right, shared by Evidence and Policy. Title first, no eyebrow. On close, focus goes
+ * Sheet from the right, shared by Evidence and Policy. Title first, no eyebrow. On close, focus goes
  * back to the opener when it is still visible, otherwise to `fallbackFocus` or <main>, so it never drops to <body>.
  */
 export function SlideOver({ open, onOpenChange, title, subtitle, children, footer, fallbackFocus }: {
@@ -21,15 +21,15 @@ export function SlideOver({ open, onOpenChange, title, subtitle, children, foote
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-40 bg-[rgba(38,27,18,0.28)] transition-opacity duration-300 ease-calm data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-40 bg-[rgba(8,32,25,0.32)] transition-opacity duration-300 ease-calm data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Viewport className="fixed inset-0 z-50 flex justify-end">
           <Dialog.Popup
             finalFocus={() => returnFocus(fallbackFocus)}
-            className="flex h-full w-full flex-col overflow-hidden border-line-strong bg-raised outline-none transition-[translate] duration-[420ms] ease-sheet data-ending-style:translate-x-full data-starting-style:translate-x-full sm:max-w-[600px] sm:border-l"
+            className="flex h-full w-full flex-col overflow-hidden border-line-strong bg-raised outline-none transition-[translate] duration-300 ease-sheet data-ending-style:translate-x-full data-starting-style:translate-x-full sm:max-w-[600px] sm:border-l"
           >
             <div className="flex items-start justify-between gap-4 border-b border-line-strong px-5 pt-5 pb-4 sm:px-7">
               <div className="flex min-w-0 flex-col gap-1.5">
-                <Dialog.Title className="m-0 font-display text-[30px] leading-[1.08] font-semibold tracking-[-0.01em] text-ink">{title}</Dialog.Title>
+                <Dialog.Title className="m-0 text-[30px] leading-[1.08] font-semibold tracking-[-0.01em] text-ink">{title}</Dialog.Title>
                 {subtitle && (
                   <Dialog.Description render={<div />} className="m-0 text-[14px] leading-[1.45] text-ink-soft">{subtitle}</Dialog.Description>
                 )}

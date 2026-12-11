@@ -1,7 +1,9 @@
-export const VIEWS = ["positions", "receipts", "scorecard"] as const;
+export const VIEWS = ["portfolio", "positions", "receipts", "scorecard"] as const;
 export type View = (typeof VIEWS)[number];
 
-/** A `?tab=` value, validated; anything unknown falls back to Positions. */
+export const tabNames = { portfolio: "explore", positions: "pools", receipts: "activity", scorecard: "backtests" } as const;
+
+/** Keep existing bookmarks working alongside the public tab names. */
 export function parseView(value: string | null | undefined): View {
-  return VIEWS.find((view) => view === value) ?? "positions";
+  return VIEWS.find((view) => tabNames[view] === value || view === value) ?? "portfolio";
 }

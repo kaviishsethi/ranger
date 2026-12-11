@@ -8,8 +8,10 @@ import {
   openPosition, positionAmounts, positionValueUsd, repositionCost, swapDepthUsd, valueUsd,
 } from "./lp-math";
 import { DEFAULT_MAX_EXIT_COST_BPS, resolveEffectivePolicy, validateLiveEligibility } from "./policy";
+import { equityParkReason } from "./equity-strategy";
+import { confirmedBreak, rangeWidths, recovered } from "./strategy";
 import { type DangerKind, type DangerSignal, type SignalReport, evaluateSignals, sig } from "./signals";
-import { type BinRange, type RangeTarget, binIdToPrice, closedHoursWidenFactor, snapRangeToBins, targetHalfWidthPct } from "./volatility";
+import { type BinRange, type RangeTarget, binIdToPrice, priceToBinId, closedHoursWidenFactor, snapRangeToBins, targetHalfWidthPct } from "./volatility";
 
 /** Recenter only once price is more than this fraction beyond either range edge; never while inside the range. */
 export const EXIT_HYSTERESIS_PCT = 0.005;
@@ -145,7 +147,16 @@ interface Decision {
   swapCostBps?: number;
 }
 
+export interface PortfolioRisk {
+  preserve: boolean;
+  stopUsd: number;
+  // The live coordinator marks the entire wallet once, outside any individual pool.
+  portfolioUsd?: number;
+  stopped?: boolean;
+}
+
 interface Context {
+  risk?: PortfolioRisk;
   s: AgentState;
   frame: MarketFrame;
   policy: PolicyConfig;
@@ -194,7 +205,19 @@ function plan(ctx: Context, closedFactor: number): Plan | null {
   const { tickSpacing, binStep } = frame.fees;
   const { decimals: xDecimals } = frame.pool.tokenX;
   const { decimals: yDecimals } = frame.pool.tokenY;
-  const range = snapRangeToBins(P, target.halfWidthPct, binStep, xDecimals, yDecimals);
+  // Keep the stock session widening symmetric, regardless of directional views.
+  const widths = rangeWidths(frame, closedFactor > 1 ? "centered" : policy.blueprint?.range ?? "centered",
+    target.halfWidthPct, policy.minHalfWidthPct, policy.maxHalfWidthPct);
+  const range = snapRangeToBins(P, widths.down, binStep, xDecimals, yDecimals, widths.up);
+  if (ctx.risk?.preserve) {
+    // A base-only DLMM position must start above the active price.
+    const spacing = tickSpacing ?? 1;
+    range.lowerBinId = (Math.floor(priceToBinId(P, binStep, xDecimals, yDecimals) / spacing) + 1) * spacing;
+    range.upperBinId = Math.max(range.lowerBinId + spacing, range.upperBinId);
+    range.lowerPrice = binIdToPrice(range.lowerBinId, binStep, xDecimals, yDecimals);
+    range.upperPrice = binIdToPrice(range.upperBinId, binStep, xDecimals, yDecimals);
+    range.binCount = (range.upperBinId - range.lowerBinId) / spacing + 1;
+  }
   if (tickSpacing) {
     range.lowerBinId = Math.floor(range.lowerBinId / tickSpacing) * tickSpacing;
     range.upperBinId = Math.ceil(range.upperBinId / tickSpacing) * tickSpacing;
@@ -203,7 +226,7 @@ function plan(ctx: Context, closedFactor: number): Plan | null {
     range.binCount = (range.upperBinId - range.lowerBinId) / tickSpacing + 1;
   }
   const draft = positionAmounts(openPosition(inventoryUsd, P, range.lowerPrice, range.upperPrice, q), P);
-  const costUsd = repositionCost(from, draft, P, q, venue).costUsd;
+  const costUsd = ctx.risk?.preserve && from.y === 0 ? 0 : repositionCost(from, draft, P, q, venue).costUsd;
   return { from, inventoryUsd, cashUsed, reserve, target, range, costUsd, costBps: 10_000 * costUsd / inventoryUsd };
 }
 
@@ -262,9 +285,12 @@ function skip(ctx: Context, code: string, reason: string): Decision {
 
 const hold = (): Decision => ({ kind: "hold", code: "hold", reason: "" });
 
-function rangeText(p: Plan, P: number, frame: MarketFrame) {
+function rangeText(p: Plan, P: number, frame: MarketFrame, policy: PolicyConfig) {
   const vol = p.target.fallback ? "baseline band, <12h history" : `σ1h ${(p.target.volatility.hourly * 100).toFixed(2)}%`;
-  return `bins ${p.range.lowerBinId}–${p.range.upperBinId} (±${p.target.halfWidthPct.toFixed(1)}%, ${vol}) at ` +
+  const band = policy.blueprint
+    ? `−${((1 - p.range.lowerPrice / P) * 100).toFixed(1)}% / +${((p.range.upperPrice / P - 1) * 100).toFixed(1)}%`
+    : `±${p.target.halfWidthPct.toFixed(1)}%`;
+  return `bins ${p.range.lowerBinId}–${p.range.upperBinId} (${band}, ${vol}) at ` +
     `${price(P)} ${frame.pool.tokenY.symbol}/${frame.pool.tokenX.symbol}`;
 }
 
@@ -275,6 +301,10 @@ function planned(kind: AgentActionKind, code: string, p: Plan, reason: string, c
 /** Opens from idle tokens and cash, subject to the swap-cost cap like every discretionary swap. */
 function enter(ctx: Context, kind: "open" | "reenter_open", closedFactor: number, lead: string): Decision {
   const { s, frame, policy, P } = ctx;
+  if (policy.blueprint?.entry === "recovery" && !recovered(frame)) {
+    return skip(ctx, "await_recovery", "Entry waits for three consecutive traded hourly closes with two price increases.");
+  }
+  if (ctx.risk?.preserve && s.idle?.y) return skip(ctx, "quote_inventory", "Keep converted tokens idle without swapping.");
   const p = plan(ctx, closedFactor);
   const blocked = kind === "open" ? "entry_blocked" : "reentry_blocked";
   if (!p) return skip(ctx, blocked, "No deployable capital.");
@@ -295,11 +325,12 @@ function enter(ctx: Context, kind: "open" | "reenter_open", closedFactor: number
   s.status = "active";
   s.statusSince = frame.ts;
   return planned(kind, kind, p,
-    `${lead}: ${money(p.inventoryUsd - p.costUsd)} across ${rangeText(p, P, frame)}; swap cost ${money(p.costUsd)} (${p.costBps.toFixed(1)} bps).`,
+    `${lead}: ${money(p.inventoryUsd - p.costUsd)} across ${rangeText(p, P, frame, policy)}; swap cost ${money(p.costUsd)} (${p.costBps.toFixed(1)} bps).`,
     p.inventoryUsd - p.costUsd);
 }
 
 function dangerExitPlan(ctx: Context, exits: DangerSignal[]) {
+  if (ctx.risk) return { toUsdc: false, explanation: "portfolio withdrawal retains both tokens" };
   const sellSignals = exits.filter(({ kind }) => !WITHDRAW_ONLY_DANGERS.has(kind));
   if (ctx.policy.droughtExitMode === "exit_cost_aware" && sellSignals.length > 0 &&
       sellSignals.every(({ kind }) => kind === "volume_drought")) {
@@ -342,6 +373,19 @@ function decideActive(ctx: Context, rule: StockRule | null, closedFactor: number
         `re-entry after ${etTime(session.nextOpenIso)} + ${policy.reopenSettleMinutes} min.`,
     };
   }
+  if (rule && policy.blueprint?.equitySession) {
+    const reason = equityParkReason(frame, policy, rule);
+    if (reason) {
+      const { valueUsd: value } = withdraw(ctx, false);
+      s.status = "parked";
+      s.statusSince = frame.ts;
+      return { kind: "park_session", code: policy.blueprint.equitySession, capitalUsd: value, swapCostUsd: 0,
+        reason: `Withdrew ${money(value)} to idle tokens. ${reason} Re-entry requires a fresh regular-session price.` };
+    }
+    if (rule === "closed_weekday") return hold();
+  }
+  // Never swap mixed inventory back into a single-sided band.
+  if (ctx.risk?.preserve && positionAmounts(position, P).y > 0) return hold();
   const currentHalfWidth = halfWidthPctOf(position.lowerPrice, position.upperPrice);
   if (rule === "pre_close" && !position.widened) {
     const p = plan(ctx, closedFactor) as Plan;
@@ -360,7 +404,15 @@ function decideActive(ctx: Context, rule: StockRule | null, closedFactor: number
       `for ${money(p.costUsd)} (${p.costBps.toFixed(1)} bps).`, p.inventoryUsd - p.costUsd);
   }
 
-  const outside = P < position.lowerPrice * (1 - EXIT_HYSTERESIS_PCT) || P > position.upperPrice * (1 + EXIT_HYSTERESIS_PCT);
+  const lower = position.lowerPrice * (1 - EXIT_HYSTERESIS_PCT);
+  const upper = position.upperPrice * (1 + EXIT_HYSTERESIS_PCT);
+  const outside = P < lower || P > upper;
+  if (outside && policy.blueprint?.recenter === "anchor") {
+    return skip(ctx, "anchored_range", "Keeping the original band outside the range. Price moves alone cannot trigger a swap.");
+  }
+  if (outside && policy.blueprint?.recenter === "confirmed" && !confirmedBreak(frame, s.lastRebalanceAt, lower, upper)) {
+    return skip(ctx, "await_confirmation", "Waiting for two consecutive traded hourly closes beyond the same range edge.");
+  }
   const narrow = !outside && position.widened && rule === "open" &&
     currentHalfWidth > NARROW_TRIGGER_RATIO * (plan(ctx, closedFactor) as Plan).target.halfWidthPct;
   if (!outside && !narrow) {
@@ -381,7 +433,7 @@ function decideActive(ctx: Context, rule: StockRule | null, closedFactor: number
   }
   applyPlan(ctx, p, closedFactor > 1);
   return planned("recenter", outside ? "out_of_range" : "reopen_narrow", p,
-    `${why}; recentered to ${rangeText(p, P, frame)} for ${money(p.costUsd)} (${p.costBps.toFixed(1)} bps).`,
+    `${why}; recentered to ${rangeText(p, P, frame, policy)} for ${money(p.costUsd)} (${p.costBps.toFixed(1)} bps).`,
     p.inventoryUsd - p.costUsd);
 }
 
@@ -390,6 +442,15 @@ function decide(ctx: Context): Decision {
   const { pool } = frame;
   const tsMs = frame.ts * 1000;
 
+  if (ctx.risk && (ctx.risk.stopped || s.status === "blocked" ||
+      (ctx.risk.portfolioUsd ?? agentEquityUsd(s, ctx.P, ctx.q)) <= ctx.risk.stopUsd)) {
+    const blocked = s.status === "blocked";
+    s.status = "blocked";
+    if (blocked && !s.position) return hold();
+    const capitalUsd = s.position ? withdraw(ctx, false).valueUsd : 0;
+    return { kind: capitalUsd ? "close" : "skip_policy", code: "stop_loss", capitalUsd,
+      reason: "Portfolio stop reached. Withdraw liquidity to idle tokens and block re-entry." };
+  }
   const eligibility = validateLiveEligibility(pool, frame.mode, policy);
   if (!eligibility.allowed) {
     s.status = "blocked";
@@ -418,6 +479,11 @@ function decide(ctx: Context): Decision {
     const exit = dangerExitPlan(ctx, exits);
     if (exit.toUsdc) return exitDanger(ctx, exits, exit);
   }
+  if (rule && policy.blueprint?.equitySession) {
+    if (rule !== "open") return hold();
+    const reason = equityParkReason(frame, policy, rule);
+    if (reason) return skip(ctx, "equity_entry_blocked", reason);
+  }
   if (s.status === "parked") {
     if (rule !== "open") return hold();
     if (exits.length > 0) return skip(ctx, "reentry_blocked", `Re-entry held after the open: ${exits[0].message}`);
@@ -445,7 +511,7 @@ function toAction(d: Decision): AgentAction {
         lowerPrice: sig(range.lowerPrice), upperPrice: sig(range.upperPrice), capitalUsd: sig(d.capitalUsd ?? 0, 8),
       };
     }
-    case "park_weekend": case "exit_danger": case "close":
+    case "park_weekend": case "park_session": case "exit_danger": case "close":
       return { kind: d.kind, capitalUsd: sig(d.capitalUsd ?? 0, 8) };
     default:
       return { kind: d.kind === "skip_policy" ? "skip_policy" : "hold" };
@@ -463,12 +529,22 @@ function decisionEvidence(ctx: Context, d: Decision): EvidenceItem {
     binStep: frame.fees.binStep, swapFeeRate: sig(frame.fees.swapFeeRate), lpFeeRate: sig(frame.fees.lpFeeRate),
     poolTvlUsd: sig(frame.poolTvlUsd), swapDepthUsd: sig(venue.depthUsd), feeSource: frame.fees.detail,
   };
+  if (ctx.policy.blueprint) {
+    const { entry, range, recenter } = ctx.policy.blueprint;
+    Object.assign(values, { entryRule: entry, rangeRule: range, recenterRule: recenter });
+    if (ctx.policy.blueprint.equitySession) {
+      values.equitySession = ctx.policy.blueprint.equitySession;
+      values.quoteUsd = sig(frame.bar.quoteUsd);
+      values.extendedPrintTs = frame.equity?.latestExtended?.ts ?? null;
+    }
+  }
   if (frame.fees.tickSpacing) values.tickSpacing = frame.fees.tickSpacing;
   if (d.range && d.target) {
     Object.assign(values, {
       lowerBinId: d.range.lowerBinId, upperBinId: d.range.upperBinId,
       lowerPrice: sig(d.range.lowerPrice), upperPrice: sig(d.range.upperPrice),
-      halfWidthPct: sig(d.target.halfWidthPct, 4), sigmaHourlyPct: sig(d.target.volatility.hourly * 100, 4),
+      halfWidthPct: sig(ctx.policy.blueprint ? halfWidthPctOf(d.range.lowerPrice, d.range.upperPrice) : d.target.halfWidthPct, 4),
+      sigmaHourlyPct: sig(d.target.volatility.hourly * 100, 4),
       volSamples: d.target.volatility.samples, densityFactor: sig(d.target.densityFactor, 4),
       closedHoursFactor: sig(d.target.closedFactor, 4),
     });
@@ -487,7 +563,7 @@ function decisionEvidence(ctx: Context, d: Decision): EvidenceItem {
  * One decision step, shared by replay and live: accrue the completed bar, read signals,
  * then open, hold, recenter, widen, park, re-enter, exit or skip under the owner's policy.
  */
-export function evaluatePositionStep(state: AgentState, frame: MarketFrame, policy: PolicyConfig): StepResult {
+export function evaluatePositionStep(state: AgentState, frame: MarketFrame, policy: PolicyConfig, risk?: PortfolioRisk): StepResult {
   const effective = resolveEffectivePolicy(policy, frame.pool.address);
   const s = cloneState(state);
   if (effective.maxCapitalPerPoolUsd < policy.maxCapitalPerPoolUsd) s.reserve ??= ZERO;
@@ -520,7 +596,7 @@ export function evaluatePositionStep(state: AgentState, frame: MarketFrame, poli
     if (inRange) s.ledger.barsInRange++;
   }
   const preActionEquityUsd = agentEquityUsd(s, P, q);
-  const ctx: Context = { s, frame, policy, signals, venue, P, q };
+  const ctx: Context = { s, frame, policy, signals, venue, P, q, risk };
   const decision = decide(ctx);
   const action = toAction(decision);
   const equityUsd = agentEquityUsd(s, P, q);

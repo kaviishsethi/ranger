@@ -1,6 +1,8 @@
 import { ArrowRight, ChevronDown, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AssetDirectory, Holding, ListedAsset, PortfolioCandidate, PortfolioView } from "@/lib/portfolio";
+import { hasCryptoReplay, withCryptoMajors } from "@/lib/crypto-majors";
+import { solUsd } from "@/lib/pools";
 import saved from "../../data/assets/solana.json";
 import { usdCompact } from "@/lib/format";
 import { AssetIcon, units } from "./portfolio-setup";
@@ -27,6 +29,7 @@ function assessment(result?: Screen) {
 }
 
 function guidance(result: Screen | undefined, replay: boolean) {
+  if (!replay && result && typeof result === "object" && !result.live) return "Test this asset against holding using the saved trading history.";
   if (!replay) return "Ranger can build a historical replay for this asset and test a strategy against holding. Research leaves your balance untouched.";
   if (!result || typeof result === "string") return "Entry requires a successful pool check and a verified strategy.";
   if (result.strategy === "test") return "A pool passed screening. Set limits to test a liquidity strategy against holding before any allocation.";
@@ -45,7 +48,7 @@ function PoolEvidence({ result, retry }: { result?: Screen; retry: () => void })
   if (result === "error") return <p role="alert">The pool check failed. <button className={buttonClass.link} onClick={retry}>Retry</button></p>;
   if (!result || result === "loading") return <p role="status">Checking Meteora liquidity, fees and recent trading…</p>;
   return <>
-    <p>{result.live ? "CoinGecko’s top pools · Up to 40 venues checked" : "Historical replay snapshot"}</p>
+    <p>{result.live ? "Live Meteora pools · CoinGecko" : "Historical replay snapshot"}</p>
     {result.rows.length === 0 && <p>No matching Meteora pool appeared in this scan.</p>}
     {result.rows.map(row => <div key={row.poolAddress} className="venue-line">
       <a className={buttonClass.link} href={"https://www.geckoterminal.com/solana/pools/" + encodeURIComponent(row.poolAddress)}
@@ -64,7 +67,7 @@ function AssetRow({ asset, holding, wallet, data, automatic }: {
   const [manual, setManual] = useState<Screen>();
   const [attempt, setAttempt] = useState(0);
   const tracked = data.assets.find(a => a.mint === asset.mint);
-  const canScan = data.livePrices || !!tracked;
+  const canScan = data.livePrices || !!tracked || hasCryptoReplay(asset.mint);
   const result = manual ?? automatic;
   const pending = holding && !automatic;
   const balance = wallet.balances?.[asset.mint];
@@ -88,15 +91,16 @@ function AssetRow({ asset, holding, wallet, data, automatic }: {
     </button>
     {open && <div className="asset-detail">
       <a href={"https://solscan.io/token/" + asset.mint} target="_blank" rel="noopener noreferrer" className={buttonClass.link}>{asset.mint}</a>
+      {asset.mint === solUsd.tokenX.address && <p>Wallet balances include native SOL and wrapped SOL. Pools use wrapped SOL.</p>}
       {owned?.displayAmount !== undefined && balance != null && <p>Unscaled balance for plan limits · {units(balance)} {asset.symbol}</p>}
       {canScan ? <PoolEvidence result={result} retry={() => { setManual("loading"); setAttempt(n => n + 1); }} /> :
         <p>Live pool discovery requires a CoinGecko key.</p>}
       <div className="asset-choice">
-        <p>{guidance(result, !!tracked)}</p>
+        {canScan && <p>{guidance(result, !!tracked)}</p>}
         {!data.portfolio && (owned && data.livePrices ? <button className={buttonClass.primary} onClick={() => wallet.manage(owned)}>
           {tracked ? "Set limits" : "Research strategy"} <ArrowRight size={15} />
         </button> : tracked ? <button className={buttonClass.secondary} onClick={() => wallet.simulate(asset.symbol)}>Simulate {asset.symbol}</button> :
-          data.livePrices && <button className={buttonClass.secondary} onClick={() => wallet.research(asset)}>Research strategy</button>)}
+          canScan && <button className={buttonClass.secondary} onClick={() => wallet.research(asset)}>{data.livePrices ? "Research strategy" : "Run saved replay"}</button>)}
       </div>
     </div>}
   </li>;
@@ -108,7 +112,7 @@ function Holdings({ wallet, data }: { wallet: WalletState; data: PortfolioView }
   useEffect(() => {
     if (!inventory) return;
     const controller = new AbortController();
-    const queue = inventory.holdings.filter(h => data.livePrices || data.assets.some(a => a.mint === h.mint));
+    const queue = inventory.holdings.filter(h => data.livePrices || hasCryptoReplay(h.mint) || data.assets.some(a => a.mint === h.mint));
     async function worker() {
       while (!controller.signal.aborted) {
         const item = queue.shift();
@@ -125,13 +129,13 @@ function Holdings({ wallet, data }: { wallet: WalletState; data: PortfolioView }
   if (!inventory) return null;
   return <>
     {inventory.source === "saved" && <p className="text-sm text-muted">Using the saved directory from {inventory.fetchedAt.slice(0, 10)}. New listings may be missing.</p>}
-    {inventory.holdings.length === 0 ? <p>No available balances matched the supported Solana products. Browse assets below or try a simulation.</p> :
+    {inventory.holdings.length === 0 ? <p>No supported assets found in this wallet. Browse assets below or try a simulation.</p> :
       <ul>{inventory.holdings.map(h => <AssetRow key={h.mint} asset={h} holding={h} wallet={wallet} data={data} automatic={results[h.mint]} />)}</ul>}
   </>;
 }
 
 export function AssetBrowser({ wallet, data }: { wallet: WalletState; data: PortfolioView }) {
-  const [directory, setDirectory] = useState<AssetDirectory>({ ...saved, source: "saved" });
+  const [directory, setDirectory] = useState<AssetDirectory>(() => withCryptoMajors({ ...saved, source: "saved" }));
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const [query, setQuery] = useState("");
@@ -145,7 +149,9 @@ export function AssetBrowser({ wallet, data }: { wallet: WalletState; data: Port
     return () => controller.abort();
   }, [reload, data.livePrices]);
   const search = query.trim().toLowerCase();
-  const matches = directory.assets.filter(a => a.mint.includes(query.trim()) || (a.symbol + " " + a.name).toLowerCase().includes(search));
+  const matches = directory.assets.filter(a => a.mint.includes(query.trim()) ||
+    (a.mint === solUsd.tokenX.address && search === "wsol") ||
+    (a.symbol + " " + a.name).toLowerCase().includes(search));
   return <>
     {wallet.address && <section>
       <div className="market-title"><h2>Your assets</h2><button className={buttonClass.link + " text-sm"} onClick={wallet.refresh}>Refresh balances</button></div>

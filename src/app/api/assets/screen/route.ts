@@ -1,3 +1,4 @@
+import { hasCryptoReplay } from "@/lib/crypto-majors";
 import { assets } from "@/engine/portfolio";
 import { apiResponse } from "@/server/api";
 import { assetDirectory } from "@/server/asset-directory";
@@ -12,7 +13,7 @@ export const GET = (request: Request) => apiResponse(async () => {
     throw new RuntimeInputError("Unknown Solana product.");
   }
   const live = !!process.env.COINGECKO_API_KEY?.trim();
-  if (!live && !assets.some(a => a.mint === mint)) {
+  if (!live && !hasCryptoReplay(mint) && !assets.some(a => a.mint === mint)) {
     throw new RuntimeInputError("Live discovery requires CoinGecko access.");
   }
   const { rows, caps } = await discover(mint, runtimeStore.readPolicy(), live, request.signal);

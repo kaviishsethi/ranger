@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { cryptoMajor, cryptoMajors, hasCryptoReplay } from "@/lib/crypto-majors";
 import { deployableShare, type Mandate, type PortfolioView } from "@/lib/portfolio";
 import { buttonClass } from "./ui";
 import { shortAddress, type WalletState } from "./wallet";
@@ -21,17 +22,18 @@ export function intervalText(ms: number) {
 }
 
 export function AssetIcon({ symbol, size }: { symbol: string; size: number }) {
-  if (!["NVDAx", "TSLAx", "AMZNx", "CRCLx"].includes(symbol)) {
+  const png = ["WETH", "WBTC", "USDT", "JUP"].includes(symbol);
+  if (!png && !["NVDAx", "TSLAx", "AMZNx", "CRCLx", "SOL", "cbBTC", "USDC"].includes(symbol)) {
     return <span className="asset-monogram" aria-hidden style={{ width: size, height: size }}>{symbol.slice(0, 3)}</span>;
   }
-  return <Image alt="" unoptimized src={`/tokens/${symbol}.webp`} width={size} height={size} className="rounded-full" />;
+  return <Image alt="" unoptimized src={`/tokens/${symbol}.${png ? "png" : "webp"}`} width={size} height={size} className="rounded-full" />;
 }
 
 export function PortfolioSetup({ data, busy, children, onStart, wallet, selection, back }: {
   data: PortfolioView; busy: boolean; children: ReactNode; onStart: (mandate: Mandate) => void;
   wallet: WalletState; selection: NonNullable<WalletState["selection"]>; back: () => void;
 }) {
-  const [symbol, setSymbol] = useState(selection.symbol);
+  const { symbol } = selection;
   const [amount, setAmount] = useState("");
   const [stop, setStop] = useState("");
   const [review, setReview] = useState(false);
@@ -43,7 +45,7 @@ export function PortfolioSetup({ data, busy, children, onStart, wallet, selectio
   }, [review]);
   const asset = selection.holding ?? selection.product ?? data.assets.find(a => a.symbol === symbol);
   const watch = !!asset && !data.assets.some(a => a.mint === asset.mint);
-  if (!asset) return <button className={buttonClass.link} onClick={back}>Stock unavailable. Return to Explore</button>;
+  if (!asset) return <button className={buttonClass.link} onClick={back}>Asset unavailable. Return to Explore</button>;
   const owner = selection.wallet;
   const available = owner ? wallet.balances?.[asset.mint] : undefined;
   const display = wallet.inventory?.holdings.find(item => item.mint === asset.mint)?.displayAmount;
@@ -76,8 +78,20 @@ export function PortfolioSetup({ data, busy, children, onStart, wallet, selectio
         <h1 ref={heading} id="heading-portfolio" tabIndex={-1}>{review ? "Review plan" : watch ? "Research " + symbol : "Plan for " + symbol}</h1>
         <p>{owner ? "Phantom · " + shortAddress(owner) : "Simulation · No wallet required"}</p>
       </div>
-      {!review && !owner && !watch && <select aria-label="Change stock" value={symbol} onChange={e => { setSymbol(e.target.value); setAmount(""); }}>
-        {data.assets.map(a => <option key={a.mint}>{a.symbol}</option>)}
+      {!review && !owner && (!watch || cryptoMajor(asset.mint)) && <select aria-label="Change asset" value={asset.mint}
+        onChange={e => {
+          const major = cryptoMajor(e.target.value);
+          if (major) wallet.research(major);
+          else wallet.simulate(data.assets.find(a => a.mint === e.target.value)!.symbol);
+          setAmount("");
+        }}>
+        <optgroup label="Tokenized stocks">
+          {data.assets.map(a => <option key={a.mint} value={a.mint}>{a.symbol}</option>)}
+        </optgroup>
+        <optgroup label="Crypto">
+          {cryptoMajors.filter(a => data.livePrices || hasCryptoReplay(a.mint)).map(a =>
+            <option key={a.mint} value={a.mint}>{a.symbol} · {a.name}</option>)}
+        </optgroup>
       </select>}
     </div>
     {blocked ? <div className="flex flex-col gap-4 text-sm">
@@ -102,7 +116,7 @@ export function PortfolioSetup({ data, busy, children, onStart, wallet, selectio
         {review ? <>
           <dl className="limit-values">{limits.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
           {watch ? <>
-            <p className="plan-note">Ranger collects up to 180 days of trading history for one Meteora pool. It tests the selected design on the final 40% of history. No funds move.</p>
+            <p className="plan-note">{data.livePrices ? "Ranger collects up to 180 days of trading history for one Meteora pool." : "Ranger uses saved Meteora pool history."} It tests the selected design on the final 40% of history. No funds move.</p>
             <p className="plan-note">{data.aiConfigured ? "One AI run can use your configured provider and incur charges. It receives the pool and plan limits, without your wallet address." : "No model configured. Ranger compares fixed strategy designs."}</p>
           </> : <>
           <p className="plan-note">Checks run while Ranger is open. If the initial USD value falls by {Number(stop)}% or more, Ranger blocks new entries and proposes withdrawal. The tokens can still lose value.</p>
@@ -114,7 +128,7 @@ export function PortfolioSetup({ data, busy, children, onStart, wallet, selectio
             <label>Quantity
               <span>
                 <input data-primary-filter="" type="number" required inputMode="decimal" value={amount}
-                  min={selection.product ? 1e-15 : 1 / scale} max={available ?? Number.MAX_SAFE_INTEGER / scale} step={selection.product ? "any" : 1 / scale}
+                  min={"decimals" in asset ? 1 / scale : 1e-15} max={available ?? Number.MAX_SAFE_INTEGER / scale} step={"decimals" in asset ? 1 / scale : "any"}
                   onChange={e => setAmount(e.target.value)} placeholder="0.00" aria-label={'Quantity in ' + symbol} />
                 {symbol}
               </span>

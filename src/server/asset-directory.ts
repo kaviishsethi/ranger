@@ -1,4 +1,5 @@
 import { PublicKey } from "@solana/web3.js";
+import { withCryptoMajors } from "../lib/crypto-majors";
 import { assets } from "../engine/portfolio";
 import type { AssetDirectory, ListedAsset } from "../lib/portfolio";
 import { solanaPlatforms, tokenizedProducts } from "./coingecko";
@@ -34,11 +35,11 @@ export async function loadDirectory(): Promise<AssetDirectory> {
 let refresh: Promise<AssetDirectory> | undefined;
 let expires = 0;
 export function assetDirectory(): Promise<AssetDirectory> {
-  const fallback: AssetDirectory = { ...saved, source: "saved" };
+  const fallback = withCryptoMajors({ ...saved, source: "saved" });
   if (!process.env.COINGECKO_API_KEY?.trim()) return Promise.resolve(fallback);
   if (!refresh || Date.now() >= expires) {
     expires = Date.now() + 3_600_000;
-    refresh = loadDirectory().catch(() => {
+    refresh = loadDirectory().then(withCryptoMajors).catch(() => {
       expires = Date.now() + 60_000;
       return fallback;
     });

@@ -1,11 +1,11 @@
 import path from "node:path";
 import { DEFAULT_MAX_EXIT_COST_BPS, DEFAULT_POLICY, resolveEffectivePolicy } from "../engine/policy";
 import { evaluateSignals } from "../engine/signals";
-import { getPoolByAddress, TRACKED_POOLS } from "../lib/pools";
+import { getPoolByAddress, SOL_USD_REF_POOL, TRACKED_POOLS } from "../lib/pools";
 import type { MarketFrame, PoolDescriptor, PoolToken, PolicyConfig, SourceProvenance } from "../lib/types";
 import { buildFrames, buildPairBars, buildSolUsdIndex, loadSnapshot, type PoolFrames, type Snapshot } from "../replay/runner";
 import { classifyPoolRegime, poolRegimeWindow } from "../replay/verifier";
-import { fetchLiquidityEvents, fetchPoolOhlcv, fetchTokenTopPools } from "./coingecko";
+import { fetchLiquidityEvents, fetchPoolMeta, fetchPoolOhlcv, fetchTokenTopPools } from "./coingecko";
 import { fetchYahooEquityBars, getLastRegularCloseAt, getLatestExtendedPrintAt } from "./equity-ref";
 import { isObject } from "./http";
 import { fetchFeeConfig } from "./live-market";
@@ -214,6 +214,23 @@ async function enrichLive(
   } catch {
     return evaluateScreen(data, policy, sources, false, asOfTs);
   }
+}
+
+/** Reconfirm both mints and the venue before screening a direct lookup. */
+export async function screenSolUsd(policy: PolicyConfig, parent?: AbortSignal) {
+  const timeout = AbortSignal.timeout(DISCOVERY_TIMEOUT_MS);
+  const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;
+  const pool = getPoolByAddress(SOL_USD_REF_POOL)!;
+  const meta = await fetchPoolMeta(pool.address, signal);
+  const matches = (side: string, mint: string) => {
+    const link = meta.data.relationships?.[side];
+    return isObject(link) && isObject(link.data) && link.data.id === "solana_" + mint;
+  };
+  if (meta.data.attributes.address !== pool.address || !["meteora", "meteora-dlmm"].includes(dexId(meta.data) ?? "") ||
+      !matches("base_token", pool.tokenX.address) || !matches("quote_token", pool.tokenY.address)) return;
+  const screen = await enrichLive(meta.data, pool, meta, resolveEffectivePolicy(policy, pool.address), signal);
+  signal.throwIfAborted();
+  return { screen, endpoint: meta.endpoint };
 }
 
 export async function screenPoolsByMint(

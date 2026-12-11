@@ -1,10 +1,13 @@
 import { PublicKey } from "@solana/web3.js";
 import { createAgentState, evaluatePositionStep } from "../engine/agent";
+import { openPosition, valueUsd } from "../engine/lp-math";
 import { validateLiveEligibility } from "../engine/policy";
 import { getPoolByAddress, TRACKED_POOLS } from "../lib/pools";
-import type { PoolDescriptor } from "../lib/types";
+import type { EvidenceItem, MarketFrame, PoolDescriptor } from "../lib/types";
 import { encodeReceiptMemo } from "../solana/memo";
-import { getProposalOwner, isLiveTradingEnabled, isPrivySignerConfigured } from "../solana/privy";
+import { fetchDlmmOwnerPositions, type OnchainLpPosition } from "../solana/meteora-dlmm";
+import { fetchRegisteredDlmmProPositions } from "../solana/meteora-dlmm-pro";
+import { getProposalOwner, isLiveTradingEnabled, isPrivySignerConfigured, signSolanaTxWithPrivy } from "../solana/privy";
 import { buildUnsignedProposal } from "./agent-proposal";
 import { isObject } from "./http";
 import { createLiveMarketReader } from "./live-market";
@@ -15,7 +18,6 @@ export interface RunAgentOptions {
   poolAddresses?: string[];
   simulateTransactions?: boolean;
 }
-
 
 export function validateExecutionMode(mode: ExecutionMode, pools: readonly PoolDescriptor[], policy: ReturnType<typeof runtimeStore.readPolicy>) {
   if (mode !== "live") return;
@@ -65,15 +67,41 @@ function proposalConfig(envName: string) {
   throw new RuntimeInputError(`${envName} must map tracked pool addresses to arrays of public keys.`);
 }
 
+function markOnchainPosition(positions: OnchainLpPosition[], frame: MarketFrame, currentPrice: number) {
+  const { pool, bar } = frame;
+  const x = positions.reduce((total, position) => total + Number(position.totalXAmount), 0) / 10 ** pool.tokenX.decimals;
+  const y = positions.reduce((total, position) => total + Number(position.totalYAmount), 0) / 10 ** pool.tokenY.decimals;
+  const lower = positions.reduce((min, position) => position.lowerBinId < min.lowerBinId ? position : min);
+  const upper = positions.reduce((max, position) => position.upperBinId > max.upperBinId ? position : max);
+  const lowerPrice = lower.lowerPrice;
+  const upperPrice = upper.upperPrice;
+  // The engine models a continuous range. A single DLMM bin covers one bin step around its quoted price.
+  const binFactor = lowerPrice === upperPrice ? Math.sqrt(1 + frame.fees.binStep / 10_000) : 1;
+  const lastUpdatedAt = Math.max(0, ...positions.map((position) => position.lastUpdatedAt ?? 0)) || null;
+  const deployedUsd = valueUsd({ x, y }, currentPrice, bar.quoteUsd);
+  const position = {
+    ...openPosition(deployedUsd, bar.close, lowerPrice / binFactor, upperPrice * binFactor, bar.quoteUsd),
+    lowerBinId: lower.lowerBinId, upperBinId: upper.upperBinId,
+    openedAt: lastUpdatedAt ?? frame.ts, widened: false,
+  };
+  return {
+    state: { ...createAgentState(pool.address, 0), status: "active" as const, position, lastRebalanceAt: lastUpdatedAt },
+    range: { lowerPrice, upperPrice },
+    withdrawable: positions.reduce((total, position) => ({
+      x: total.x + position.withdrawableXAmount, y: total.y + position.withdrawableYAmount,
+    }), { x: 0n, y: 0n }),
+  };
+}
+
 export async function runAgentCycle(options: RunAgentOptions = {}, store = runtimeStore) {
   const start = Date.now();
   const ts = Math.floor(start / 3_600_000) * 3600;
-  const mode = options.mode ?? "simulate";
-  if (!["simulate", "propose", "live"].includes(mode)) throw new RuntimeInputError("Invalid execution mode.");
+  const { mode = "propose" } = options;
+  if (mode !== "propose" && mode !== "live") throw new RuntimeInputError("Invalid execution mode.");
   const pools = resolvePools(options.poolAddresses);
   const policy = store.readPolicy();
   validateExecutionMode(mode, pools, policy);
-  const owner = mode !== "simulate" ? getProposalOwner() : undefined;
+  const owner = getProposalOwner();
   const signers = owner ? proposalConfig("SOLANA_POSITION_SIGNERS") : {};
   const managed = owner ? proposalConfig("SOLANA_MANAGED_POSITIONS") : {};
   const previous = store.readState();
@@ -88,50 +116,70 @@ export async function runAgentCycle(options: RunAgentOptions = {}, store = runti
   for (let index = 0; index < pools.length; index += 3) {
     await Promise.all(pools.slice(index, index + 3).map(async (pool) => {
       try {
-        const market = await readMarket(pool, mode === "live" ? "live" : "simulate");
+        const market = await readMarket(pool, "live");
         const { frame } = market;
-        if (market.sourceIssues.length) sourceIssues.push({ poolAddress: pool.address, messages: market.sourceIssues });
+        const issues = [...market.sourceIssues];
+        const evidence = [...market.evidence];
+        let realPositions = managed[pool.address] ?? [];
+        let onchain: ReturnType<typeof markOnchainPosition> | undefined;
+        let positionReadFailed = false;
+        if (owner && (pool.dex === "meteora-dlmm" || realPositions.length)) {
+          try {
+            const { data, endpoint, fetchedAt } = pool.dex === "meteora-dlmm"
+              ? await fetchDlmmOwnerPositions(pool.address, owner)
+              : await fetchRegisteredDlmmProPositions(pool, owner, realPositions);
+            if (data.length) onchain = markOnchainPosition(data, frame, market.currentPrice);
+            realPositions = [...new Map(data.map(({ publicKey }) => [publicKey.toBase58(), publicKey])).values()];
+            evidence.push(...data.map(({ publicKey, lowerBinId, upperBinId, totalXAmount, totalYAmount }): EvidenceItem => ({
+              source: "meteora", label: "owner_position", endpoint, fetchedAt, ts,
+              values: { position: publicKey.toBase58(), lowerBinId, upperBinId, totalXAmount, totalYAmount },
+            })));
+          } catch {
+            positionReadFailed = true;
+            issues.push(`Solana RPC could not read the owner's ${pool.dex === "meteora-dlmm" ? "DLMM" : "DLMM Pro"} positions.`);
+          }
+        }
+        if (issues.length) sourceIssues.push({ poolAddress: pool.address, messages: issues });
         const capital = policy.maxCapitalPerPoolUsd;
-        // Use the replay endowment in virtual inventory. Each half is valued at the latest completed bar.
-        const cold = () => createAgentState(pool.address, 0, {
+        // Size a new proposal from the policy budget at the latest completed bar.
+        const before = onchain?.state ?? createAgentState(pool.address, 0, {
           x: capital / 2 / frame.bar.usdClose,
           y: capital / 2 / frame.bar.quoteUsd,
         });
-        const old = previous.positions[pool.address];
-        const realPositions = managed[pool.address] ?? [];
-        const before = (mode === "simulate" || realPositions.length) && old ? old : cold();
-        const alreadyEvaluated = mode === "simulate" && previous.markets[pool.address]?.ts === ts && !!old;
-        if (alreadyEvaluated) {
-          markets[pool.address] = { ...previous.markets[pool.address], currentPrice: market.currentPrice };
-          return;
-        }
         const step = evaluatePositionStep(before, frame, policy);
-        if (mode === "simulate") {
-          positions[pool.address] = step.nextState;
-          markets[pool.address] = {
-            ts, currentPrice: market.currentPrice, quoteUsd: frame.bar.quoteUsd, usdClose: frame.bar.usdClose,
-            liquidityEventsSupported: frame.liquidityEvents.supported,
-            stockSpreadPct: step.signals.metadata.spreadPct,
-            lastRegularCloseUsd: frame.equity?.lastRegularClose?.close ?? null,
-            evidence: [...market.evidence, ...step.signals.evidence],
-          };
-        }
+        // A proposed change leaves the observed on-chain position intact until the owner executes it.
+        positions[pool.address] = onchain ? {
+          ...onchain.state, position: { ...onchain.state.position, ...onchain.range },
+        } : step.nextState;
+        markets[pool.address] = {
+          ts, currentPrice: market.currentPrice, quoteUsd: frame.bar.quoteUsd, usdClose: frame.bar.usdClose,
+          poolTvlUsd: frame.poolTvlUsd, liquidityEventsSupported: frame.liquidityEvents.supported,
+          stockSpreadPct: step.signals.metadata.spreadPct, lastRegularCloseUsd: frame.equity?.lastRegularClose?.close ?? null,
+          evidence: [...evidence, ...step.signals.evidence],
+        };
         evaluated++;
         if (!step.receipt) return;
         const receipt: RuntimeReceipt = {
-          ...step.receipt, evidence: [...step.receipt.evidence, ...market.evidence], mode,
+          ...step.receipt, evidence: [...step.receipt.evidence, ...evidence], mode,
         };
         receipt.memo = encodeReceiptMemo(receipt);
-        if (mode !== "simulate") {
-          receipt.proposal = await buildUnsignedProposal({
-            frame, receipt, before, after: step.nextState, policy,
-            context: {
-              owner, positionSigners: signers[pool.address] ?? [], managedPositions: realPositions,
-              simulate: options.simulateTransactions ?? false,
-            },
-          });
-        }
+        receipt.proposal = await buildUnsignedProposal({
+          frame, receipt, before, after: step.nextState, policy,
+          context: {
+            owner, positionSigners: signers[pool.address] ?? [], managedPositions: realPositions,
+            withdrawable: onchain?.withdrawable, positionReadFailed, simulate: options.simulateTransactions ?? false,
+          },
+        });
         receipts.push(receipt);
+        if (mode === "live" && receipt.proposal.status !== "incomplete") {
+          const signed = [];
+          for (const transaction of receipt.proposal.transactions) {
+            const signedBase64Tx = await signSolanaTxWithPrivy(undefined, transaction.base64Tx, pool.address, policy)
+              .catch(() => { throw new Error("Privy could not sign the proposed transaction sequence."); });
+            signed.push({ ...transaction, signedBase64Tx });
+          }
+          receipt.proposal.transactions = signed;
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : "Market data request failed";
         errors.push({ poolAddress: pool.address, message });
@@ -149,7 +197,7 @@ export async function runAgentCycle(options: RunAgentOptions = {}, store = runti
     await store.commitCycle(previous, policy, { updatedAt: finishedAt, positions, markets, receipts });
   }
   return {
-    mode, execution: mode === "simulate" ? "virtual" : "unsigned",
+    mode, execution: mode === "live" ? "signed" : "unsigned",
     startedAt: new Date(start).toISOString(), finishedAt, durationMs: Date.now() - start,
     poolCount: pools.length, evaluated, receipts, errors, sourceIssues,
   };

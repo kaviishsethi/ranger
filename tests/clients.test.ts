@@ -1,3 +1,6 @@
+import { createRequire } from "node:module";
+import BN from "bn.js";
+import { Keypair, type Connection } from "@solana/web3.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchLiquidityEvents,
@@ -12,6 +15,7 @@ import {
   getLatestExtendedPrintAt,
 } from "../src/server/equity-ref";
 import { fetchMeteoraPool } from "../src/server/meteora-api";
+import { fetchDlmmOwnerPositions } from "../src/solana/meteora-dlmm";
 
 const fetchMock = vi.fn<typeof fetch>();
 const seconds = (iso: string) => Date.parse(iso) / 1000;
@@ -23,8 +27,41 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+describe("Meteora DLMM position reads", () => {
+  it("returns only positions with liquidity, using UI prices and exact base-unit withdrawal amounts", async () => {
+    const sdk = createRequire(import.meta.url)("@meteora-ag/dlmm") as { create: (...args: unknown[]) => unknown };
+    const owner = Keypair.generate().publicKey;
+    const publicKey = Keypair.generate().publicKey;
+    const pool = Keypair.generate().publicKey;
+    const positionData = {
+      lowerBinId: 0, upperBinId: 1, totalXAmount: "9007199254740993.5", totalYAmount: "0",
+      totalXAmountExcludeTransferFee: new BN("9007199254740992"), totalYAmountExcludeTransferFee: new BN(0),
+      lastUpdatedAt: new BN(1_760_000_000), positionBinData: [{ positionLiquidity: "10" }],
+    };
+    const getPositionsByUserAndLbPair = vi.fn().mockResolvedValue({ userPositions: [
+      { publicKey, positionData },
+      { publicKey: Keypair.generate().publicKey, positionData: { ...positionData, positionBinData: [{ positionLiquidity: "0" }] } },
+    ] });
+    const create = vi.spyOn(sdk, "create").mockResolvedValue({
+      lbPair: { binStep: 100 }, fromPricePerLamport: (price: number) => String(price * 1000), getPositionsByUserAndLbPair,
+    });
+    const connection = { rpcEndpoint: "https://example.com/private?secret=example" } as Connection;
+    const result = await fetchDlmmOwnerPositions(pool.toBase58(), owner, connection);
+
+    expect(create).toHaveBeenCalledWith(connection, pool);
+    expect(getPositionsByUserAndLbPair).toHaveBeenCalledWith(owner);
+    expect(result.endpoint).toBe("https://example.com");
+    expect(result.data).toEqual([{
+      publicKey, lowerBinId: 0, upperBinId: 1, lowerPrice: 1000, upperPrice: 1010,
+      totalXAmount: "9007199254740993.5", totalYAmount: "0", withdrawableXAmount: 9_007_199_254_740_992n,
+      withdrawableYAmount: 0n, lastUpdatedAt: 1_760_000_000,
+    }]);
+  });
 });
 
 describe("CoinGecko Pro", () => {

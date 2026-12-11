@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Stillwatch</title>
+  <title>Ranger</title>
   <!-- Light surfaces only (paper #F4F1EA or white), whatever the OS theme. Colors are
        presentation attributes, so inlined page CSS on .ink / .accent overrides them
        without a global <style> leaking into the page. -->

@@ -1,9 +1,6 @@
-# Stillwatch: brand
+# Ranger: brand
 
-Decided December 10, 2026. The product is **Stillwatch**. "Ranger" was the working name. The repository folder stays
-`ranger` because that is the registered project, so paths, scripts and the git remote keep it. Code reads every brand
-value (name, tagline, memo prefix, the mark's light colors) from [`src/lib/brand.ts`](../src/lib/brand.ts). The
-dashboard palette lives in the `@theme` tokens of [`src/app/globals.css`](../src/app/globals.css).
+Decided December 10, 2026. The product keeps the name **Ranger** (after exploring the Stillwatch candidate name in Rounds 1–2, the owner kept **Ranger** alongside the winning Round 2 stepped-bracket mark). Code reads every brand value (name, tagline, memo prefix, the mark's colors) from [`src/lib/brand.ts`](../src/lib/brand.ts). The dashboard palette lives in the `@theme` tokens of [`src/app/globals.css`](../src/app/globals.css).
 
 > **Tagline:** Keeps your Meteora liquidity in range — even while Wall Street sleeps.
 
@@ -70,7 +67,7 @@ The dashboard is night-only: an indigo-black ground with lilac-white ink, extrac
 | `ink-soft` | `#c3c3cc` | Body text | **10.16** on ground, **7.85** on panel |
 | `muted` | `#9294ab` | Labels, fine print | **5.97** on ground, **4.61** on panel |
 | `accent` | `#5266eb` | The one primary action (Run check, Save), white label | **4.71** white on accent |
-| `amber` | `#F0A830` | The Stillwatch watch line; weekend and parked states | **8.76** on ground |
+| `amber` | `#F0A830` | The Ranger watch line; weekend and parked states | **8.76** on ground |
 | `green` / `coral` / `lilac` | `#89cda8` / `#e07a7a` / `#cdddff` | Status dots and signed figures; lilac is the focus ring | coral **4.73** on panel |
 
 Blue appears on one control per screen. Amber is the brand, never a button. Depth is fill steps plus a 20px backdrop
@@ -78,7 +75,7 @@ blur, never drop shadows. Ratios are WCAG 2.x relative-luminance contrast, recom
 
 ## Onchain memos
 
-Receipts written onchain start with `BRAND.memoPrefix` (`stillwatch`), so anyone can filter the agent's history.
+Receipts written onchain start with `BRAND.memoPrefix` (`ranger`), so anyone can filter the agent's history.
 
 ## How the name and mark were chosen
 

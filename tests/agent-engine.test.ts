@@ -1,12 +1,28 @@
-import { describe, expect, it } from "vitest";
+import fs from "node:fs/promises";
+import os from "node:os";
+import pathModule from "node:path";
+import { Keypair, Transaction, type Connection } from "@solana/web3.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as postAgentRun } from "../src/app/api/agent/run/route";
+import { GET as getOverviewResponse } from "../src/app/api/overview/route";
+import { GET as getPositionsResponse } from "../src/app/api/positions/route";
+import { GET as getReceiptsResponse } from "../src/app/api/receipts/route";
 import {
   type AgentState, type ManagedPosition, agentEquityUsd, createAgentState, evaluatePositionStep, stockMarketRule,
 } from "../src/engine/agent";
 import { openPosition } from "../src/engine/lp-math";
 import { DEFAULT_POLICY, validateLiveEligibility } from "../src/engine/policy";
 import { evaluateSignals } from "../src/engine/signals";
-import { getPoolByAddress } from "../src/lib/pools";
+import { getPoolByAddress, TRACKED_POOLS } from "../src/lib/pools";
 import type { MarketFrame, PairBar, PolicyConfig, PoolDescriptor } from "../src/lib/types";
+import * as proposals from "../src/server/agent-proposal";
+import { runAgentCycle, type RunAgentOptions } from "../src/server/agent-runner";
+import { getScorecard } from "../src/server/dashboard-data";
+import * as markets from "../src/server/live-market";
+import { createRuntimeStore, RuntimeInputError, runtimeStore } from "../src/server/runtime-store";
+import * as dlmm from "../src/solana/meteora-dlmm";
+import * as privy from "../src/solana/privy";
+import * as rpc from "../src/solana/rpc";
 
 const policy: PolicyConfig = { ...DEFAULT_POLICY };
 const hour = 3600;
@@ -58,6 +74,178 @@ function run(p: PoolDescriptor, state: AgentState, firstDecision: number, closes
   return { state, steps };
 }
 
+describe("mainnet agent API", () => {
+  let directory: string;
+  let store: ReturnType<typeof createRuntimeStore>;
+  const runRequest = (body: object) => new Request("http://localhost/api/agent/run", {
+    method: "POST", body: JSON.stringify(body),
+  });
+  const receiptsRequest = (query = "") => getReceiptsResponse(new Request(`http://localhost/api/receipts${query}`));
+
+  beforeEach(async () => {
+    directory = await fs.mkdtemp(pathModule.join(os.tmpdir(), "ranger-agent-"));
+    store = createRuntimeStore(directory);
+    vi.spyOn(runtimeStore, "readState").mockImplementation(store.readState);
+    vi.spyOn(runtimeStore, "readPolicy").mockImplementation(store.readPolicy);
+    vi.spyOn(runtimeStore, "readReceipts").mockImplementation(store.readReceipts);
+    vi.spyOn(runtimeStore, "commitCycle").mockImplementation(store.commitCycle);
+    vi.spyOn(privy, "getProposalOwner").mockReturnValue(undefined);
+    vi.stubEnv("LIVE_TRADING_ENABLED", "false");
+    vi.stubEnv("SOLANA_MANAGED_POSITIONS", "");
+    vi.stubEnv("SOLANA_POSITION_SIGNERS", "");
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-02-04T16:15:00Z"));
+    vi.spyOn(markets, "createLiveMarketReader").mockImplementation((ts) => async (pool, mode) => ({
+      frame: frame(pool, path(ts, new Array(51).fill(100)), { mode }),
+      evidence: [], sourceIssues: [], currentPrice: 101,
+    }));
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    await fs.rm(directory, { recursive: true, force: true });
+  });
+
+  it("rejects the removed mode and defaults to persisting a mainnet proposal", async () => {
+    const rejected = await postAgentRun(runRequest({ mode: "simulate" }));
+    expect(rejected.status).toBe(400);
+    expect(await rejected.json()).toEqual({ error: "Invalid execution mode." });
+    await expect(runAgentCycle({ mode: "simulate" } as unknown as RunAgentOptions, store)).rejects.toBeInstanceOf(RuntimeInputError);
+    expect(markets.createLiveMarketReader).not.toHaveBeenCalled();
+
+    const before = await (await getPositionsResponse()).json();
+    expect(before.updatedAt).toBeNull();
+    expect(before.positions).toHaveLength(TRACKED_POOLS.length);
+    for (const position of before.positions) {
+      expect(position).toMatchObject({
+        status: "unchecked", source: "live", ts: null, currentPrice: null, quoteUsd: null, usdClose: null,
+        lowerPrice: null, upperPrice: null, lowerBinId: null, upperBinId: null, halfWidthPct: null,
+        distanceToEdgePct: null, deployedUsd: null, stockSpreadPct: null, lastRegularCloseUsd: null,
+        liquidityEventsSupported: false,
+      });
+      expect(position).not.toHaveProperty("replayStats");
+      expect(position).not.toHaveProperty("replayState");
+    }
+    expect(await (await receiptsRequest()).json()).toEqual({ receipts: [], total: 0 });
+
+    const response = await postAgentRun(runRequest({ poolAddresses: [SOL_USDC.address] }));
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result).toMatchObject({ mode: "propose", execution: "unsigned", evaluated: 1, errors: [] });
+    expect(result.receipts[0]).toMatchObject({ mode: "propose", action: { kind: "open" }, proposal: { status: "incomplete" } });
+    expect(store.readState().markets[SOL_USDC.address]).toMatchObject({ currentPrice: 101, poolTvlUsd: 2_000_000 });
+    expect(store.readState().positions[SOL_USDC.address].status).toBe("active");
+    const latest = await (await getPositionsResponse()).json();
+    expect(latest.updatedAt).toBe(result.finishedAt);
+    expect(latest.positions[0]).toMatchObject({ source: "live", status: "active", currentPrice: 101 });
+    expect(latest.positions[1]).toMatchObject({ status: "unchecked", currentPrice: null });
+    expect(await (await getOverviewResponse()).json()).toMatchObject({
+      execution: { ownerConfigured: false, liveTradingEnabled: false },
+      runtime: { poolCount: TRACKED_POOLS.length, checkedPools: 1, activePositions: 1, receiptCount: 1 },
+    });
+
+    const { mistakesAudit } = await getScorecard();
+    const id = mistakesAudit.topWins[0].receiptId;
+    expect(await (await receiptsRequest()).json()).toMatchObject({ total: 1, receipts: [{ source: "runtime", mode: "propose" }] });
+    expect(await (await receiptsRequest(`?id=${id}`)).json()).toEqual({ receipts: [], total: 0 });
+    for (const source of ["replay", "all"]) {
+      expect(await (await receiptsRequest(`?id=${id}&source=${source}`)).json()).toMatchObject({
+        total: 1, receipts: [{ id, source: "replay", audit: { receiptId: id } }],
+      });
+    }
+  });
+
+  it("evaluates the owner's on-chain range and saves the observed range when proposing a change", async () => {
+    const owner = Keypair.generate().publicKey;
+    const publicKey = Keypair.generate().publicKey;
+    vi.mocked(privy.getProposalOwner).mockReturnValue(owner);
+    const positions = vi.spyOn(dlmm, "fetchDlmmOwnerPositions").mockResolvedValue({
+      data: [{ publicKey, lowerBinId: 100, upperBinId: 200, lowerPrice: 45, upperPrice: 55,
+        totalXAmount: "0", totalYAmount: "4000000000", withdrawableXAmount: 0n, withdrawableYAmount: 3_999_000_000n,
+        lastUpdatedAt: null }],
+      ...src("https://api.mainnet-beta.solana.com"),
+    });
+    const build = vi.spyOn(proposals, "buildUnsignedProposal").mockResolvedValue({ status: "unsigned", transactions: [] });
+
+    const result = await runAgentCycle({ poolAddresses: [SOL_USDC.address] }, store);
+    expect(result.errors).toEqual([]);
+    expect(positions).toHaveBeenCalledWith(SOL_USDC.address, owner);
+    expect(build).toHaveBeenCalledWith(expect.objectContaining({
+      frame: expect.objectContaining({ mode: "live" }),
+      receipt: expect.objectContaining({ action: expect.objectContaining({ kind: "recenter" }) }),
+      context: expect.objectContaining({ managedPositions: [publicKey], withdrawable: { x: 0n, y: 3_999_000_000n } }),
+    }));
+    expect(store.readState().positions[SOL_USDC.address]).toMatchObject({
+      status: "active", position: { lowerBinId: 100, upperBinId: 200, lowerPrice: 45, upperPrice: 55, entryValueUsd: 4000 },
+    });
+    expect(store.readState().markets[SOL_USDC.address].evidence).toContainEqual(expect.objectContaining({ label: "owner_position" }));
+  });
+
+  it("reports an owner RPC failure and falls back to configured position keys", async () => {
+    const owner = Keypair.generate().publicKey;
+    const configured = Keypair.generate().publicKey;
+    vi.mocked(privy.getProposalOwner).mockReturnValue(owner);
+    vi.stubEnv("SOLANA_MANAGED_POSITIONS", JSON.stringify({ [SOL_USDC.address]: [configured.toBase58()] }));
+    vi.spyOn(dlmm, "fetchDlmmOwnerPositions").mockRejectedValue(new Error("unavailable"));
+    const build = vi.spyOn(proposals, "buildUnsignedProposal").mockResolvedValue({ status: "incomplete", transactions: [] });
+
+    const result = await runAgentCycle({ poolAddresses: [SOL_USDC.address] }, store);
+    expect(result).toMatchObject({ evaluated: 1, errors: [], sourceIssues: [{
+      poolAddress: SOL_USDC.address, messages: ["Solana RPC could not read the owner's DLMM positions."],
+    }] });
+    expect(build).toHaveBeenCalledWith(expect.objectContaining({
+      context: expect.objectContaining({ managedPositions: [configured], positionReadFailed: true }),
+    }));
+    expect(store.readState().markets[SOL_USDC.address].currentPrice).toBe(101);
+  });
+
+  it("proposes a memo for a stock paused by policy and rejects live signing for it", async () => {
+    const owner = Keypair.generate().publicKey;
+    vi.mocked(privy.getProposalOwner).mockReturnValue(owner);
+    vi.spyOn(dlmm, "fetchDlmmOwnerPositions").mockResolvedValue({ data: [], ...src("https://api.mainnet-beta.solana.com") });
+    vi.spyOn(rpc, "createSolanaConnection").mockReturnValue({
+      getLatestBlockhash: vi.fn().mockResolvedValue({ blockhash: Keypair.generate().publicKey.toBase58() }),
+    } as unknown as Connection);
+    await store.updatePolicy({ allowTokenizedStocksLive: false });
+    const poolAddresses = [NVDAX_USDC.address];
+    const result = await runAgentCycle({ poolAddresses }, store);
+    expect(result.errors).toEqual([]);
+    expect(result.receipts[0]).toMatchObject({
+      action: { kind: "skip_policy" }, proposal: { status: "memo_only", transactions: [{ kind: "memo" }] },
+    });
+    expect(store.readState().positions[NVDAX_USDC.address].status).toBe("blocked");
+    expect((await postAgentRun(runRequest({ mode: "live", poolAddresses }))).status).toBe(403);
+  });
+
+  it("uses Privy for a gated live receipt while preserving the mainnet market check", async () => {
+    const payer = Keypair.generate();
+    vi.mocked(privy.getProposalOwner).mockReturnValue(payer.publicKey);
+    vi.spyOn(privy, "isPrivySignerConfigured").mockReturnValue(true);
+    vi.spyOn(dlmm, "fetchDlmmOwnerPositions").mockResolvedValue({ data: [], ...src("https://api.mainnet-beta.solana.com") });
+    vi.spyOn(rpc, "createSolanaConnection").mockReturnValue({
+      getLatestBlockhash: vi.fn().mockResolvedValue({ blockhash: Keypair.generate().publicKey.toBase58() }),
+    } as unknown as Connection);
+    const sign = vi.spyOn(privy, "signSolanaTxWithPrivy").mockImplementation(async (_wallet, base64Tx) => {
+      const tx = Transaction.from(Buffer.from(base64Tx, "base64"));
+      tx.sign(payer);
+      return tx.serialize().toString("base64");
+    });
+    const poolAddresses = [SOL_USDC.address];
+    expect((await postAgentRun(runRequest({ mode: "live", poolAddresses }))).status).toBe(403);
+    expect(sign).not.toHaveBeenCalled();
+
+    vi.stubEnv("LIVE_TRADING_ENABLED", "true");
+    await store.updatePolicy({ maxSwapCostBps: 0 });
+    const result = await runAgentCycle({ mode: "live", poolAddresses }, store);
+    expect(result).toMatchObject({ mode: "live", execution: "signed", evaluated: 1, errors: [] });
+    const transaction = result.receipts[0]?.proposal?.transactions[0];
+    expect(transaction).toMatchObject({ kind: "memo", signedBase64Tx: expect.any(String) });
+    expect(sign).toHaveBeenCalledOnce();
+    expect(Transaction.from(Buffer.from(transaction!.signedBase64Tx!, "base64")).verifySignatures()).toBe(true);
+    expect(store.readState().markets[SOL_USDC.address].currentPrice).toBe(101);
+  });
+});
+
 describe("policy", () => {
   it("ships the owner's default limits with tokenized stocks enabled", () => {
     expect(DEFAULT_POLICY.allowedPoolAddresses).toHaveLength(11);
@@ -70,7 +258,7 @@ describe("policy", () => {
     expect(Object.isFrozen(DEFAULT_POLICY)).toBe(true);
   });
 
-  it("lets the owner disable live stock eligibility while keeping replay and simulation available", () => {
+  it("lets the owner disable live stock eligibility while keeping replay available", () => {
     const stockDisabled = { ...policy, allowTokenizedStocksLive: false };
     expect(validateLiveEligibility(NVDAX_USDC, "live", policy).allowed).toBe(true);
     expect(validateLiveEligibility(NVDAX_USDC, "live", stockDisabled)).toMatchObject({
@@ -78,7 +266,6 @@ describe("policy", () => {
       reason: "Tokenized-stock live execution is disabled in owner policy (allowTokenizedStocksLive=false).",
     });
     expect(validateLiveEligibility(NVDAX_USDC, "replay", stockDisabled).allowed).toBe(true);
-    expect(validateLiveEligibility(NVDAX_USDC, "simulate", stockDisabled).allowed).toBe(true);
     expect(validateLiveEligibility(SOL_USDC, "live", stockDisabled).allowed).toBe(true);
     expect(validateLiveEligibility(SOL_USDC, "live", { ...policy, allowedPoolAddresses: [] }).code).toBe("pool_not_allowed");
   });
@@ -105,7 +292,7 @@ describe("crypto range management", () => {
     const { steps } = run(SOL_USDC, createAgentState(SOL_USDC.address, 10_000), t0, [100]);
     const receipt = steps[0].receipt;
     expect(steps[0].action.kind).toBe("open");
-    expect(receipt?.memo).toMatch(/^stillwatch\|v1\|HTvjzsfX\|open\|\d+\|-?\d+:-?\d+\|open$/);
+    expect(receipt?.memo).toMatch(/^ranger\|v1\|HTvjzsfX\|open\|\d+\|-?\d+:-?\d+\|open$/);
     const labels = receipt?.evidence.map((item) => item.label);
     expect(labels).toEqual(expect.arrayContaining(["pool_config_and_plan", "liquidity_events", "ohlcv_hour"]));
     const liquidity = receipt?.evidence.find((item) => item.label === "liquidity_events");

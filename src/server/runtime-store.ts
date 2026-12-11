@@ -4,16 +4,18 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { AgentState } from "../engine/agent";
 import { DEFAULT_POLICY } from "../engine/policy";
+import { POLICY_BOUNDS } from "../lib/policy-bounds";
 import { getPoolByAddress } from "../lib/pools";
 import type { AgentReceipt, EvidenceItem, PolicyConfig } from "../lib/types";
 import type { UnsignedPayload } from "../solana/rpc";
 import { isObject } from "./http";
 
-export type ExecutionMode = "simulate" | "propose" | "live";
+export type ExecutionMode = "propose" | "live";
 
 export interface RuntimeProposal {
   transactions: Array<UnsignedPayload & {
     kind: "meteora" | "jupiter" | "memo";
+    signedBase64Tx?: string;
     simulation?: { err: unknown; unitsConsumed?: number };
   }>;
   status: "unsigned" | "incomplete" | "memo_only";
@@ -30,6 +32,7 @@ export interface RuntimeMarket {
   currentPrice: number;
   quoteUsd: number;
   usdClose: number;
+  poolTvlUsd?: number;
   liquidityEventsSupported: boolean;
   stockSpreadPct: number | null;
   lastRegularCloseUsd: number | null;
@@ -46,38 +49,44 @@ export interface RuntimeState {
   pendingReceipts: RuntimeReceipt[];
 }
 
-const policyBounds = {
-  maxCapitalPerPoolUsd: [1, 1_000_000],
-  minRebalanceIntervalSec: [0, 604_800, true],
-  maxSwapCostBps: [0, 1_000],
-  volatilityLookbackHours: [12, 168, true],
-  rangeSigmaMultiplier: [0.1, 10],
-  minHalfWidthPct: [0.1, 90],
-  maxHalfWidthPct: [0.1, 90],
-  preCloseParkMinutes: [0, 390, true],
-  reopenSettleMinutes: [0, 390, true],
-  maxClosedSpreadPct: [0, 100],
-  maxSourceDisagreementPct: [0, 100],
-  maxLiquidityOutflowPct: [0, 100],
-  minDailyVolumeUsd: [0, 100_000_000],
-} as const;
+const policyBounds = POLICY_BOUNDS;
 
 export class RuntimeInputError extends Error {}
 export class RuntimeConflictError extends Error {}
 export class LiveExecutionError extends Error {}
 
+type StoredRuntimeReceipt = Omit<RuntimeReceipt, "mode"> & { mode: ExecutionMode | "simulate" };
+
+function normalizeReceipt({ mode, ...receipt }: StoredRuntimeReceipt): RuntimeReceipt {
+  return { ...receipt, mode: mode === "simulate" ? "propose" : mode };
+}
+
+function poolList(key: string, value: unknown): string[] {
+  if (!Array.isArray(value) || value.some((address) => typeof address !== "string" || !getPoolByAddress(address))) {
+    throw new RuntimeInputError(`${key} must contain tracked pool addresses`);
+  }
+  return [...new Set<string>(value)];
+}
+
+/**
+ * Applies a policy patch (see `PolicyPatch`). A full `allowedPoolAddresses` list applies first; then the per-pool
+ * `allowedPoolsAdd` / `allowedPoolsRemove` deltas apply to the result, so a delta always lands on the latest list.
+ */
 export function applyPolicyUpdate(policy: PolicyConfig, update: unknown): PolicyConfig {
   if (!isObject(update)) throw new RuntimeInputError("Policy must be a JSON object");
   const next = { ...policy, allowedPoolAddresses: [...policy.allowedPoolAddresses] };
+  let add: string[] = [];
+  let remove: string[] = [];
   for (const [key, value] of Object.entries(update)) {
     if (key === "allowTokenizedStocksLive") {
       if (typeof value !== "boolean") throw new RuntimeInputError("allowTokenizedStocksLive must be a boolean");
       next.allowTokenizedStocksLive = value;
     } else if (key === "allowedPoolAddresses") {
-      if (!Array.isArray(value) || value.some((address) => typeof address !== "string" || !getPoolByAddress(address))) {
-        throw new RuntimeInputError("allowedPoolAddresses must contain tracked pool addresses");
-      }
-      next.allowedPoolAddresses = [...new Set<string>(value)];
+      next.allowedPoolAddresses = poolList(key, value);
+    } else if (key === "allowedPoolsAdd") {
+      add = poolList(key, value);
+    } else if (key === "allowedPoolsRemove") {
+      remove = poolList(key, value);
     } else if (Object.hasOwn(policyBounds, key)) {
       const field = key as keyof typeof policyBounds;
       const [min, max, integer] = policyBounds[field];
@@ -90,6 +99,13 @@ export function applyPolicyUpdate(policy: PolicyConfig, update: unknown): Policy
       throw new RuntimeInputError(`Unknown policy field ${key}`);
     }
   }
+  if (add.some((address) => remove.includes(address))) {
+    throw new RuntimeInputError("allowedPoolsAdd and allowedPoolsRemove must not name the same pool");
+  }
+  next.allowedPoolAddresses = [
+    ...next.allowedPoolAddresses.filter((address) => !remove.includes(address)),
+    ...add.filter((address) => !next.allowedPoolAddresses.includes(address)),
+  ];
   if (next.minHalfWidthPct > next.maxHalfWidthPct) {
     throw new RuntimeInputError("minHalfWidthPct must be no greater than maxHalfWidthPct");
   }
@@ -165,18 +181,18 @@ export function createRuntimeStore(root = path.resolve("data/runtime")) {
 
   function readState(): RuntimeState {
     const text = readText(stateFile);
-    return text ? JSON.parse(text) as RuntimeState : {
-      revision: null, updatedAt: null, positions: {}, markets: {}, pendingReceipts: [],
-    };
+    if (!text) return { revision: null, updatedAt: null, positions: {}, markets: {}, pendingReceipts: [] };
+    const state = JSON.parse(text) as Omit<RuntimeState, "pendingReceipts"> & { pendingReceipts?: StoredRuntimeReceipt[] };
+    return { ...state, pendingReceipts: (state.pendingReceipts ?? []).map(normalizeReceipt) };
   }
 
   function readLog(epoch?: string): RuntimeReceipt[] {
     return (readText(receiptsFile) ?? "").split("\n").filter(Boolean)
-      .map((line) => JSON.parse(line) as RuntimeReceipt & { receiptEpoch?: string })
+      .map((line) => JSON.parse(line) as StoredRuntimeReceipt & { receiptEpoch?: string })
       .filter(({ receiptEpoch }) => receiptEpoch === epoch)
       .map(({ receiptEpoch, ...receipt }) => {
         void receiptEpoch;
-        return receipt;
+        return normalizeReceipt(receipt);
       });
   }
 

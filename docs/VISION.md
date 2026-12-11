@@ -1,7 +1,6 @@
-# Stillwatch: vision and path
+# Ranger: vision and path
 
-Updated December 10, 2026. The product is **Stillwatch**. "Ranger" was the working name, and the project folder stays
-`ranger`. Name, mark and colors are in [BRAND.md](BRAND.md). This file is the source of truth for what we are building
+Updated December 10, 2026. The product keeps its original name **Ranger** (briefly explored under the candidate name Stillwatch; the folder, brand config, and memo prefix all use `ranger`). Name, mark and colors are in [BRAND.md](BRAND.md). This file is the source of truth for what we are building
 and why. Change it when a decision changes.
 
 > **One line:** an agent that keeps your Meteora liquidity in range, including tokenized-stock pools that trade while
@@ -39,12 +38,7 @@ An autonomous agent that manages Meteora DLMM positions, for crypto pairs and to
 - **Receipts.** Every action records the exact data behind it (endpoint, timestamp, values) and a one-line reason. The dashboard is a timeline of those receipts.
 - **Scorecard.** Fees earned against impermanent loss and swap costs, compared with simply holding and with a static range that is never touched.
 
-Keep the dashboard minimal: Positions, Receipts and Scorecard, nothing else. The visual direction is a calm, nocturnal
-financial layout extracted from Mercury (canvas in `taste/mercury/`): an indigo-black `#171721` ground, `#ededf3` ink at
-light odd weights, the amber `#F0A830` Stillwatch watch line as the brand color, and one blue `#5266eb` reserved for the
-single primary action. The mark ships as `public/logo.svg` for light contexts, `public/logo-dark.svg` for dark
-contexts, an adaptive `public/favicon.svg`, and inline SVG in the dashboard header. Palette and contrast are in
-[BRAND.md](BRAND.md#colors).
+Keep the dashboard minimal: Positions, Receipts and Scorecard, nothing else. The visual direction uses the Belle Époque botanical lithograph palette extracted in `taste/mucha-nouveau/`: a botanical sage-linen mat (`#d8ddc5`), sunlit ivory ledger plates (`#faf4e6`), sepia ink (`#261b12`), burnished copper action (`#7a421a`), and antique gilt architectural framing (`#b58e54`). The mark ships as `public/logo.svg` for light contexts, `public/logo-dark.svg` for dark contexts, an adaptive `public/favicon.svg`, and inside a rosette medallion in the dashboard header. Palette and contrast are in [BRAND.md](BRAND.md#colors).
 
 ## 4. Proving it acts reliably
 

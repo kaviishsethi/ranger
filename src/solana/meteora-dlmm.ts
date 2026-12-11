@@ -34,6 +34,39 @@ export async function fetchDlmmOnchainState(poolAddress: string, connection = cr
   };
 }
 
+export interface OnchainLpPosition {
+  publicKey: PublicKey;
+  lowerBinId: number;
+  upperBinId: number;
+  lowerPrice: number;
+  upperPrice: number;
+  totalXAmount: string;
+  totalYAmount: string;
+  withdrawableXAmount: bigint;
+  withdrawableYAmount: bigint;
+  lastUpdatedAt: number | null;
+}
+
+export async function fetchDlmmOwnerPositions(poolAddress: string, owner: PublicKey, connection = createSolanaConnection()) {
+  const pool = await loadPool(poolAddress, connection);
+  const { userPositions } = await pool.getPositionsByUserAndLbPair(owner);
+  const price = (binId: number) => Number(pool.fromPricePerLamport(
+    dlmm.getPriceOfBinByBinId(binId, pool.lbPair.binStep).toNumber(),
+  ));
+  const data: OnchainLpPosition[] = userPositions
+    .filter(({ positionData }) => positionData.positionBinData.some(({ positionLiquidity }) => !new BN(positionLiquidity).isZero()))
+    .map(({ publicKey, positionData }) => {
+      const { lowerBinId, upperBinId, totalXAmount, totalYAmount, lastUpdatedAt } = positionData;
+      return {
+        publicKey, lowerBinId, upperBinId, lowerPrice: price(lowerBinId), upperPrice: price(upperBinId),
+        totalXAmount, totalYAmount, lastUpdatedAt: lastUpdatedAt.toNumber() || null,
+        withdrawableXAmount: BigInt(positionData.totalXAmountExcludeTransferFee.toString()),
+        withdrawableYAmount: BigInt(positionData.totalYAmountExcludeTransferFee.toString()),
+      };
+    });
+  return { data, endpoint: solanaRpcEndpoint(connection), fetchedAt: new Date().toISOString() };
+}
+
 export interface DlmmOpenInput {
   poolAddress: string;
   owner: PublicKey;

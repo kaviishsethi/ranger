@@ -32,7 +32,7 @@ export function parseReceiptMemo(raw: string): ParsedReceiptMemo {
       !/^[1-9A-HJ-NP-Za-km-z]{8}$/.test(poolPrefix) || !actionKinds.has(action) ||
       !/^\d+$/.test(timestamp) || !Number.isSafeInteger(ts) || !/^[a-z0-9_]+$/.test(code) ||
       (sha8 !== undefined && !/^[a-f0-9]{8}$/.test(sha8))) {
-    throw new Error("Invalid Stillwatch receipt memo");
+    throw new Error("Invalid Ranger receipt memo");
   }
   let range: ParsedReceiptMemo["range"] = null;
   if (rangeActions.has(action)) {
@@ -73,7 +73,7 @@ export function buildMemoInstruction(memoText: string, signer?: PublicKey) {
 
 export function buildUnsignedMemoTransaction(memoText: string, payer: PublicKey, recentBlockhash: string) {
   const transaction = new Transaction({ feePayer: payer, recentBlockhash }).add(buildMemoInstruction(memoText, payer));
-  return unsignedPayload(transaction, "Publish the Stillwatch receipt as an SPL Memo");
+  return unsignedPayload(transaction, "Publish the Ranger receipt as an SPL Memo");
 }
 
 export async function verifyOnchainMemoSignature(signature: string, connection?: Connection) {

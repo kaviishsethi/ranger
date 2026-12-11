@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Stillwatch</title>
+  <title>Ranger</title>
   <!-- Dark surfaces only (the #171721 dashboard ground, GitHub dark), whatever the OS theme.
        Same paths as logo.svg; colors are presentation attributes, so page CSS on .ink / .accent
        still overrides them and no global <style> leaks into the page. -->

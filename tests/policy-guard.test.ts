@@ -10,7 +10,7 @@ import { TRACKED_POOLS } from "../src/lib/pools";
 import type { AgentReceipt, MarketFrame } from "../src/lib/types";
 import { buildUnsignedProposal } from "../src/server/agent-proposal";
 import { validateExecutionMode } from "../src/server/agent-runner";
-import { createRuntimeStore } from "../src/server/runtime-store";
+import { createRuntimeStore, type RuntimeReceipt } from "../src/server/runtime-store";
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID, COMPUTE_BUDGET_PROGRAM_ID, JUPITER_ROUTER_PROGRAM_ID, JUPITER_V6_PROGRAM_ID,
   METEORA_DLMM_PRO_PROGRAM_ID, METEORA_DLMM_PROGRAM_ID, SPL_MEMO_PROGRAM_ID, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
@@ -51,7 +51,7 @@ describe("execution policy", () => {
   });
 
   it("defaults stock eligibility on and persists boolean policy updates", async () => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "stillwatch-policy-"));
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "ranger-policy-"));
     try {
       const store = createRuntimeStore(directory);
       const file = path.join(directory, "policy.json");
@@ -71,6 +71,46 @@ describe("execution policy", () => {
     }
   });
 
+  it("applies concurrent per-pool allowlist toggles against the latest stored list", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "ranger-policy-"));
+    try {
+      const store = createRuntimeStore(directory);
+      const [poolA, poolB, poolC] = TRACKED_POOLS.map(({ address }) => address);
+      const everyPool = TRACKED_POOLS.map(({ address }) => address);
+      expect(store.readPolicy().allowedPoolAddresses).toEqual(expect.arrayContaining(everyPool));
+      // Two operators read the same list, then each turns off a different pool. Neither save may undo the other.
+      await Promise.all([
+        store.updatePolicy({ allowedPoolsRemove: [poolA] }),
+        store.updatePolicy({ allowedPoolsRemove: [poolB] }),
+      ]);
+      let allowed = store.readPolicy().allowedPoolAddresses;
+      expect(allowed).not.toContain(poolA);
+      expect(allowed).not.toContain(poolB);
+      expect(allowed).toHaveLength(everyPool.length - 2);
+      // Re-enabling A while another operator turns off C keeps B off and lands both changes.
+      await Promise.all([
+        store.updatePolicy({ allowedPoolsAdd: [poolA] }),
+        store.updatePolicy({ allowedPoolsRemove: [poolC], maxCapitalPerPoolUsd: 9000 }),
+      ]);
+      allowed = store.readPolicy().allowedPoolAddresses;
+      expect(allowed).toContain(poolA);
+      expect(allowed).not.toContain(poolB);
+      expect(allowed).not.toContain(poolC);
+      expect(store.readPolicy().maxCapitalPerPoolUsd).toBe(9000);
+      // Adding an allowed pool or removing a disallowed one is a no-op, never a duplicate.
+      await store.updatePolicy({ allowedPoolsAdd: [poolA], allowedPoolsRemove: [poolB] });
+      expect(store.readPolicy().allowedPoolAddresses.filter((a) => a === poolA)).toHaveLength(1);
+      // The full list stays backward compatible, and deltas apply on top of it.
+      expect((await store.updatePolicy({ allowedPoolAddresses: [poolA, poolB] })).allowedPoolAddresses).toEqual([poolA, poolB]);
+      expect((await store.updatePolicy({ allowedPoolAddresses: [poolA], allowedPoolsAdd: [poolC] })).allowedPoolAddresses).toEqual([poolA, poolC]);
+      await expect(store.updatePolicy({ allowedPoolsAdd: ["not-a-pool"] })).rejects.toThrow("allowedPoolsAdd must contain tracked pool addresses");
+      await expect(store.updatePolicy({ allowedPoolsAdd: [poolB], allowedPoolsRemove: [poolB] })).rejects.toThrow("must not name the same pool");
+      expect(store.readPolicy().allowedPoolAddresses).toEqual([poolA, poolC]);
+    } finally {
+      await fs.rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("applies the owner's stock restriction and the live trading switch before accessing the signer", async () => {
     vi.stubEnv("LIVE_TRADING_ENABLED", "true");
     for (const pool of TRACKED_POOLS.filter(({ assetClass }) => assetClass === "tokenized_stock")) {
@@ -82,6 +122,30 @@ describe("execution policy", () => {
     for (const pool of [cryptoPool, stockPool]) {
       expect(() => validateExecutionMode("live", [pool], policy)).toThrow("LIVE_TRADING_ENABLED=true");
       await expect(signSolanaTxWithPrivy("unused", "invalid", pool.address, policy)).rejects.toThrow("LIVE_TRADING_ENABLED=true");
+    }
+  });
+
+  it("normalizes simulation receipts in both the legacy log and the pending outbox", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "ranger-receipts-"));
+    try {
+      const store = createRuntimeStore(directory);
+      const legacy = {
+        id: "legacy", ts: 1_796_929_200, poolAddress: cryptoPool.address, action: { kind: "skip_policy" },
+        reason: "Held by policy.", evidence: [], memo: "", equityUsd: 10_000, mode: "simulate",
+      } as const;
+      const pending = { ...legacy, id: "pending" };
+      await fs.writeFile(path.join(directory, "receipts.jsonl"), JSON.stringify(legacy) + "\n");
+      await fs.writeFile(path.join(directory, "state.json"), JSON.stringify({ ...store.readState(), pendingReceipts: [pending] }));
+      expect(store.readState().pendingReceipts[0]).toMatchObject({ mode: "propose" });
+      expect(store.readReceipts()).toMatchObject([{ id: "legacy", mode: "propose" }, { id: "pending", mode: "propose" }]);
+
+      const replayed: RuntimeReceipt = { ...store.readReceipts()[0], reason: "Updated proposal." };
+      await store.commitCycle(store.readState(), store.readPolicy(), {
+        positions: {}, markets: {}, receipts: [replayed], updatedAt: new Date().toISOString(),
+      });
+      expect(store.readReceipts()).toMatchObject([replayed, { id: "pending", mode: "propose" }]);
+    } finally {
+      await fs.rm(directory, { recursive: true, force: true });
     }
   });
 

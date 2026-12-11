@@ -8,7 +8,7 @@ if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 try {
   const { values } = parseArgs({
     options: {
-      mode: { type: "string", default: "simulate" },
+      mode: { type: "string" },
       pool: { type: "string", multiple: true },
       "simulate-transactions": { type: "boolean" },
       reset: { type: "boolean" },
@@ -16,16 +16,15 @@ try {
     },
   });
   if (values.help) {
-    console.log("npm run agent:run -- --mode=simulate|propose|live [--pool=<address>] [--simulate-transactions]");
-    console.log("Simulation starts each pool with $10,000 under the default policy, split 50/50 into virtual pool tokens.");
-    console.log("Proposals use SOLANA_OWNER_PUBKEY and SOLANA_POSITION_SIGNERS (pool address to public keys).");
-    console.log("Use --reset by itself to clear simulated state and receipts.");
+    console.log("npm run agent:run -- [--mode=propose|live] [--pool=<address>] [--simulate-transactions]");
+    console.log("Propose is the default. Set SOLANA_OWNER_PUBKEY to read wallet positions and prepare unsigned transactions.");
+    console.log("Use --reset by itself to clear local runtime state and receipts.");
   } else if (values.reset) {
-    if (values.mode !== "simulate" || values.pool || values["simulate-transactions"]) {
+    if (values.mode !== undefined || values.pool || values["simulate-transactions"]) {
       throw new Error("--reset must be used by itself.");
     }
     await runtimeStore.resetRuntime();
-    console.log("Cleared simulated positions and runtime receipts.");
+    console.log("Cleared local runtime state and receipts.");
   } else {
     const result = await runAgentCycle({
       mode: values.mode as ExecutionMode,

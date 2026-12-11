@@ -1,13 +1,13 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="public/logo-dark.svg">
-  <img src="public/logo.svg" width="64" height="64" alt="Stillwatch logo">
+  <img src="public/logo.svg" width="64" height="64" alt="Ranger logo">
 </picture>
 
-# Stillwatch
+# Ranger
 
 An autonomous agent that keeps your Meteora liquidity in range — including tokenized-stock pools that trade while Wall Street sleeps.
 
-The repository folder stays `ranger`. Stillwatch uses volatility to size ranges, recenters when prices move outside them, and can park liquidity before a weekend or exit on danger signals. Each action records its reason, source endpoints, timestamps, and input values.
+Ranger uses volatility to size ranges, recenters when prices move outside them, and can park liquidity before a weekend or exit on danger signals. Each action records its reason, source endpoints, timestamps, and input values.
 
 ## Quick start
 
@@ -27,10 +27,10 @@ cp .env.example .env.local
 ```
 
 ```sh
-npm run agent:run -- --mode=simulate
+npm run agent:run
 ```
 
-To try unsigned transaction building, set `SOLANA_OWNER_PUBKEY` to your wallet's public key and `SOLANA_POSITION_SIGNERS` to a JSON object mapping tracked pool addresses to arrays of owner-controlled position signer public keys in `.env.local`. For an existing position, `SOLANA_MANAGED_POSITIONS` maps its pool address to position account public keys (classic DLMM) or position NFT mint public keys (DLMM Pro). A run can return a memo-only or incomplete proposal when an LP action is ineligible or lacks the inputs needed to build it. [Tracked pool addresses](src/lib/pools.ts)
+Set `SOLANA_OWNER_PUBKEY` to discover the wallet’s active classic DLMM positions and prepare unsigned transactions. `SOLANA_POSITION_SIGNERS` maps tracked pool addresses to arrays of owner-controlled position signer public keys for opens. `SOLANA_MANAGED_POSITIONS` maps a tracked pool to classic DLMM position accounts for use if discovery fails, or to DLMM Pro position NFT mints for on-chain lookups. A run can return a memo-only or incomplete proposal when an LP action is ineligible or lacks inputs. [Tracked pool addresses](src/lib/pools.ts)
 
 ```sh
 npm run agent:run -- --mode=propose
@@ -53,9 +53,9 @@ The [CoinGecko Pro client](src/server/coingecko.ts) uses `https://pro-api.coinge
 | `/rwas/{id}` | Capture tokenized-stock metadata and market prices at snapshot time. |
 | `/insights` | Attach matching notes to receipts as optional context for market moves. |
 
-The snapshot's contract checks recorded HTTP 200 and real add/remove events for `meteora-dlmm-pro` (97 events for Pro #1 and 13 for Pro #2). Classic `meteora` DLMM returned HTTP 400 with `"Liquidity events are not tracked for this network or DEX."` Stillwatch records `liquidityEventsSupported: false` and skips that signal for those pools. Classic `pool_fee_percentage` is `null`, so Stillwatch reads bin steps and fee tiers from `https://dlmm.datapi.meteora.ag/pools/{addr}` for classic DLMM and Solana account state for DLMM Pro. [Snapshot validation report](data/snapshots/v1/validation-report.json)
+The snapshot's contract checks recorded HTTP 200 and real add/remove events for `meteora-dlmm-pro` (97 events for Pro #1 and 13 for Pro #2). Classic `meteora` DLMM returned HTTP 400 with `"Liquidity events are not tracked for this network or DEX."` Ranger records `liquidityEventsSupported: false` and skips that signal for those pools. Classic `pool_fee_percentage` is `null`, so Ranger reads bin steps and fee tiers from `https://dlmm.datapi.meteora.ag/pools/{addr}` for classic DLMM and Solana account state for DLMM Pro. [Snapshot validation report](data/snapshots/v1/validation-report.json)
 
-While the equity market is closed, Stillwatch anchors spreads to the last completed NYSE/Nasdaq regular-session close from Yahoo Finance's unofficial v8 chart endpoint (`https://query1.finance.yahoo.com/v8/finance/chart/{symbol}`, with `interval=1h&range=1y&includePrePost=true`). Extended-hours prints are secondary context. The optional Pyth Pro adapter accepts `PYTH_API_KEY` for overnight price context. [Equity reference client](src/server/equity-ref.ts)
+While the equity market is closed, Ranger anchors spreads to the last completed NYSE/Nasdaq regular-session close from Yahoo Finance's unofficial v8 chart endpoint (`https://query1.finance.yahoo.com/v8/finance/chart/{symbol}`, with `interval=1h&range=1y&includePrePost=true`). Extended-hours prints are secondary context. The optional Pyth Pro adapter accepts `PYTH_API_KEY` for overnight price context. [Equity reference client](src/server/equity-ref.ts)
 
 Market data provided by the [CoinGecko API](https://www.coingecko.com/en/api).
 
@@ -66,18 +66,17 @@ Market data provided by the [CoinGecko API](https://www.coingecko.com/en/api).
 | Meteora DLMM, `@meteora-ag/dlmm` v1.9.14 | Build liquidity opens, withdrawals, and rebalances for `LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo`. |
 | Meteora DLMM Pro, `@meteora-ag/dlmm-pro-sdk` v0.1.4 | Read tick and fee settings from Solana and build LP transactions for `dPro1D5wiqnGMH8vMDG23jh35btTHoWdyqXjqkqxe8n`. |
 | Jupiter Swap API v1 | Quote and build inventory swaps using `JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4`. The proposal builder enforces the `maxSwapCostBps` policy cap on quoted swaps. |
-| SPL Memo | Build an onchain receipt with a compact `stillwatch\|v1\|...` payload for program `MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`. Given a transaction signature, `POST /api/memo/verify` checks via Solana RPC that the transaction contains the exact memo. |
+| SPL Memo | Build an onchain receipt with a compact `ranger\|v1\|...` payload for program `MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`. Given a transaction signature, `POST /api/memo/verify` checks via Solana RPC that the transaction contains the exact memo. |
 | Privy | [`scripts/privy-setup.ts`](scripts/privy-setup.ts) creates a revocable Key Quorum and an allowlist policy for Meteora, Jupiter, Memo, and required helper instructions. The owner attaches the signer and policy to their wallet. |
 
-- **`simulate`** reads live data, updates virtual positions, and records receipts locally.
-- **`propose`** builds unsigned Meteora, Jupiter, and SPL Memo transactions as needed for owner review, including for eligible tokenized-stock pools. When owner policy disables stock execution, stock proposals carry only the unsigned receipt memo.
-- **`live`** requires eligible pools, `LIVE_TRADING_ENABLED=true`, and a configured Privy signer and policy. The current runner returns unsigned proposals in this mode. [Agent runner](src/server/agent-runner.ts)
+- **`propose`** is the default. It checks Solana mainnet pools, records the observed or evaluated position, and prepares unsigned Meteora, Jupiter, and SPL Memo transactions as needed. When owner policy disables stock execution, stock proposals carry only the unsigned receipt memo.
+- **`live`** requires eligible pools, `LIVE_TRADING_ENABLED=true`, and a configured Privy signer and policy. Privy signs prepared transactions with the owner wallet key. Position opens can still need additional position signatures. The runner performs signing only. [Agent runner](src/server/agent-runner.ts)
 
 ## Replay results
 
-Each strategy starts with **$10,000 per pool**, split **50/50** by value between the two tokens. Hold keeps the starting token quantities, and Static Range opens a fixed ±10% range snapped to Meteora bins. Fees, impermanent loss (IL), swap costs, and action counts are for Stillwatch. The 11 pools include the dead CRCLx / SOL and MELANIA / TRUMP pools and both DLMM Pro pools. [Full replay results](data/replay/v1/results.json)
+Each strategy starts with **$10,000 per pool**, split **50/50** by value between the two tokens. Hold keeps the starting token quantities, and Static Range opens a fixed ±10% range snapped to Meteora bins. Fees, impermanent loss (IL), swap costs, and action counts are for Ranger. The 11 pools include the dead CRCLx / SOL and MELANIA / TRUMP pools and both DLMM Pro pools. [Full replay results](data/replay/v1/results.json)
 
-| Pool | UTC dates · candles | Stillwatch P&L | Hold P&L | Static Range P&L | Fees | Fee APR | IL | Swap costs | Rebalances | Danger exits | False exits | In range |
+| Pool | UTC dates · candles | Ranger P&L | Hold P&L | Static Range P&L | Fees | Fee APR | IL | Swap costs | Rebalances | Danger exits | False exits | In range |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | SOL / USDC | 2026-06-13 to 2026-12-10 · 4,319 | +$1,775.84 (+17.76%) | −$668.95 (−6.69%) | +$244.91 (+2.45%) | $5,502.23 | 120.7% | −$3,752.65 | $11.05 | 9 | 0 | 0 | 99.56% |
 | SOL / USDC (10bp) | 2026-06-13 to 2026-12-10 · 4,319 | +$449.90 (+4.5%) | −$668.09 (−6.68%) | +$101.42 (+1.01%) | $3,692.71 | 75.09% | −$3,234.59 | $50.92 | 9 | 0 | 0 | 99.47% |
@@ -93,9 +92,9 @@ Each strategy starts with **$10,000 per pool**, split **50/50** by value between
 
 ### Tokenized-stock weekend gaps
 
-Each window starts two hours before the Friday or pre-holiday regular close and ends 30 minutes after the next regular open. The active subset requires a Stillwatch position at the start of the window. The per-pool rows cover all windows, including windows after the agent had already exited. Gap loss avoided measures the P&L difference excluding fees, and fees forgone measures Static Range fees minus Stillwatch fees.
+Each window starts two hours before the Friday or pre-holiday regular close and ends 30 minutes after the next regular open. The active subset requires a Ranger position at the start of the window. The per-pool rows cover all windows, including windows after the agent had already exited. Gap loss avoided measures the P&L difference excluding fees, and fees forgone measures Static Range fees minus Ranger fees.
 
-| Scope | Windows | Stillwatch P&L | Static Range P&L | Hold P&L | Gap loss avoided | Fees forgone | Net vs Static Range | Beat / trailed | Mean absolute Monday gap | Max absolute weekend spread |
+| Scope | Windows | Ranger P&L | Static Range P&L | Hold P&L | Gap loss avoided | Fees forgone | Net vs Static Range | Beat / trailed | Mean absolute Monday gap | Max absolute weekend spread |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Active Friday-close windows | 60 | −$2,215.67 | −$2,469.63 | −$2,232.27 | +$654.10 | $400.22 | +$253.96 | 27 / 33 | 1.465% | 6.54% |
 | All windows | 250 | −$1,356.01 | −$705.56 | +$1,897.37 | −$162.22 | $488.32 | −$650.45 | 106 / 111 | 1.883% (1.88% at two decimals) | 34.13% |

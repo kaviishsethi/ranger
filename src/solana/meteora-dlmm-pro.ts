@@ -1,11 +1,12 @@
 import {
-  DlmmProClient, MAX_TICK_ID, MIN_TICK_ID, derivePosition, getLiquidityFromAmounts,
+  DlmmProClient, MAX_TICK_ID, MIN_TICK_ID, derivePosition, getAmountsFromLiquidity, getLiquidityFromAmounts,
   liquidityBitmap, tickUiPrice,
 } from "@meteora-ag/dlmm-pro-sdk";
 import { getAccount, getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { PublicKey } from "@solana/web3.js";
 import BN from "bn.js";
 import type { PoolDescriptor } from "../lib/types";
+import type { OnchainLpPosition } from "./meteora-dlmm";
 import { createSolanaConnection, solanaRpcEndpoint, unsignedPayload } from "./rpc";
 
 export async function fetchDlmmProOnchainState(poolAddress: string, connection = createSolanaConnection()) {
@@ -23,6 +24,46 @@ export async function fetchDlmmProOnchainState(poolAddress: string, connection =
     endpoint: solanaRpcEndpoint(connection),
     fetchedAt: new Date().toISOString(),
   };
+}
+
+async function readDlmmProPosition(client: DlmmProClient, connection: ReturnType<typeof createSolanaConnection>,
+  pool: PublicKey, owner: PublicKey, nftMint: PublicKey, withReward: boolean) {
+  const account = await getAccount(connection, getAssociatedTokenAddressSync(nftMint, owner, false, TOKEN_2022_PROGRAM_ID),
+    "confirmed", TOKEN_2022_PROGRAM_ID);
+  if (!account.owner.equals(owner) || account.amount !== 1n) throw new Error("The owner does not hold the DLMM Pro position NFT");
+  const position = derivePosition(nftMint);
+  const result = await client.state.fetchPositionArrayWithPositions(position, { withReward });
+  if (!result.positionArray.pool.equals(pool) || !result.positionArray.nftMint.equals(nftMint)) {
+    throw new Error("The DLMM Pro position does not belong to this pool");
+  }
+  return { ...result, position };
+}
+
+export async function fetchRegisteredDlmmProPositions(pool: PoolDescriptor, owner: PublicKey, nftMints: PublicKey[],
+  connection = createSolanaConnection()) {
+  const client = new DlmmProClient(connection);
+  const address = new PublicKey(pool.address);
+  const { pool: state, extensions } = await client.state.fetchPoolWithExtensions(address);
+  const price = (id: number) => tickUiPrice(id, pool.tokenX.decimals, pool.tokenY.decimals).toNumber();
+  const data: OnchainLpPosition[] = [];
+  for (const nftMint of nftMints) {
+    const { positions } = await readDlmmProPosition(client, connection, address, owner, nftMint, extensions.rewards !== undefined);
+    for (const range of positions) {
+      const liquidity = range.unlockedLiquidity.add(range.permanentLockedLiquidity).add(range.vestingLiquidity);
+      if (liquidity.isZero()) continue;
+      const { tickLowerId, tickUpperId } = range;
+      const { amountX, amountY } = getAmountsFromLiquidity({
+        tickLowerId, tickUpperId, tickCurrentId: state.tickCurrentId, currentSqrtPrice: state.sqrtPrice, liquidity,
+      });
+      data.push({
+        publicKey: nftMint, lowerBinId: tickLowerId, upperBinId: tickUpperId,
+        lowerPrice: price(tickLowerId), upperPrice: price(tickUpperId),
+        totalXAmount: amountX.toString(), totalYAmount: amountY.toString(), lastUpdatedAt: null,
+        withdrawableXAmount: BigInt(amountX.toString()), withdrawableYAmount: BigInt(amountY.toString()),
+      });
+    }
+  }
+  return { data, endpoint: solanaRpcEndpoint(connection), fetchedAt: new Date().toISOString() };
 }
 
 export function alignDlmmProRange(lowerTickId: number, upperTickId: number, tickSpacing: number) {
@@ -55,16 +96,7 @@ export async function buildUnsignedDlmmProProposal(input: ProProposal, connectio
   const tokens = { pool, owner, signer: owner, nftMint, tokenXMint, tokenYMint };
 
   if (input.kind === "close") {
-    const account = await getAccount(connection, getAssociatedTokenAddressSync(nftMint, owner, false, TOKEN_2022_PROGRAM_ID),
-      "confirmed", TOKEN_2022_PROGRAM_ID);
-    if (!account.owner.equals(owner) || account.amount !== 1n) throw new Error("The owner does not hold the DLMM Pro position NFT");
-    const position = derivePosition(nftMint);
-    const { positionArray, positions } = await client.state.fetchPositionArrayWithPositions(position, {
-      withReward: extensions.rewards !== undefined,
-    });
-    if (!positionArray.pool.equals(pool) || !positionArray.nftMint.equals(nftMint)) {
-      throw new Error("The DLMM Pro position does not belong to this pool");
-    }
+    const { position, positionArray, positions } = await readDlmmProPosition(client, connection, pool, owner, nftMint, extensions.rewards !== undefined);
     const tickRanges = positions.map(({ tickLowerId, tickUpperId }) => ({ tickLowerId, tickUpperId }));
     if (positions.some((range) => !range.permanentLockedLiquidity.isZero() || !range.vestingLiquidity.isZero()) ||
         extensions.rewards?.length) {

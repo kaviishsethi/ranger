@@ -1,17 +1,17 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setImmediate as yieldEventLoop } from "node:timers/promises";
-import type { SnapshotEquity, SnapshotManifest, SnapshotPool } from "../../scripts/fetch-snapshot";
+import type { SnapshotManifest } from "../../scripts/fetch-snapshot";
+import type { AgentStatus } from "../engine/agent";
 import { halfWidthPctOf } from "../engine/lp-math";
 import { BRAND } from "../lib/brand";
 import { getUsMarketSession } from "../lib/market-hours";
 import { TRACKED_POOLS } from "../lib/pools";
-import type { AgentActionKind } from "../lib/types";
+import type { AgentActionKind, PoolDescriptor } from "../lib/types";
 import {
   auditDecisions, buildFrames, buildSolUsdIndex, loadSnapshot, replayPool, type AuditEntry, type ReplayResults,
 } from "../replay/runner";
-import { getLastRegularCloseAt } from "./equity-ref";
-import { isLiveTradingEnabled, isPrivySignerConfigured } from "../solana/privy";
+import { getProposalOwner, isLiveTradingEnabled, isPrivySignerConfigured } from "../solana/privy";
 import { RuntimeInputError, runtimeStore } from "./runtime-store";
 
 const replayDir = path.resolve("data/replay/v1");
@@ -79,6 +79,7 @@ export async function getOverview() {
       allowTokenizedStocksLive: runtimeStore.readPolicy().allowTokenizedStocksLive,
       liveTradingEnabled: isLiveTradingEnabled(),
       privyConfigured: isPrivySignerConfigured(),
+      ownerConfigured: Boolean(getProposalOwner()),
     },
     snapshot: {
       ...replay.snapshot,
@@ -95,93 +96,55 @@ export async function getOverview() {
     },
     runtime: {
       updatedAt: runtime.updatedAt,
-      poolCount: Object.keys(runtime.positions).length,
+      poolCount: TRACKED_POOLS.length,
+      checkedPools: Object.keys(runtime.markets).length,
       activePositions: Object.values(runtime.positions).filter(({ status }) => status === "active").length,
       receiptCount: runtimeStore.readReceipts().length,
     },
   };
 }
 
-let replayMarkets: Promise<Map<string, Awaited<ReturnType<typeof readReplayMarket>>>> | undefined;
-
-async function readReplayMarket(result: ReplayResults["pools"][number], equity: Map<string, Promise<SnapshotEquity>>) {
-  const { pool, toTs } = result;
-  const snapshot = await readJson<SnapshotPool>(path.join(snapshotDir, "pools", `${pool.address}.json`));
-  const pair = snapshot.ohlcvPair?.findLast((bar) => bar.ts + 3600 <= toTs && bar.close > 0);
-  const usd = snapshot.ohlcvUsd.findLast((bar) => bar.ts + 3600 <= toTs && bar.close > 0 &&
-    (pool.pairInUsd || pair?.ts === bar.ts));
-  const lastRegularClose = pool.equityTicker && equity.get(pool.equityTicker);
-  const equityClose = lastRegularClose ? getLastRegularCloseAt((await lastRegularClose).data, toTs)?.close ?? null : null;
-  const usdClose = usd?.close ?? null;
-  const currentPrice = pool.pairInUsd ? usdClose : pair?.close ?? null;
-  return {
-    ts: toTs, currentPrice,
-    quoteUsd: usdClose !== null && currentPrice !== null ? usdClose / currentPrice : null,
-    usdClose, lastRegularCloseUsd: equityClose,
-    stockSpreadPct: equityClose && usdClose !== null ? 100 * (usdClose / equityClose - 1) : null,
-    liquidityEventsSupported: result.liquidityEventsSupported,
-  };
-}
-
-function loadReplayMarkets(replay: ReplayResults) {
-  if (!replayMarkets) {
-    const equity = new Map<string, Promise<SnapshotEquity>>();
-    for (const { pool } of replay.pools) {
-      if (pool.equityTicker && !equity.has(pool.equityTicker)) {
-        equity.set(pool.equityTicker, readJson<SnapshotEquity>(path.join(snapshotDir, "equities", `${pool.equityTicker}.json`)));
-      }
-    }
-    const entries: [string, Awaited<ReturnType<typeof readReplayMarket>>][] = [];
-    // Observe the same immutable files as replay. Load pool files one at a time.
-    replayMarkets = (async () => {
-      for (const result of replay.pools) entries.push([result.pool.address, await readReplayMarket(result, equity)]);
-      return new Map(entries);
-    })().catch((error: unknown) => {
-      replayMarkets = undefined;
-      throw error;
-    });
-  }
-  return replayMarkets;
+export interface LivePosition extends PoolDescriptor {
+  status: AgentStatus | "unchecked";
+  source: "live";
+  ts: number | null;
+  currentPrice: number | null;
+  quoteUsd: number | null;
+  usdClose: number | null;
+  lowerPrice: number | null;
+  upperPrice: number | null;
+  lowerBinId: number | null;
+  upperBinId: number | null;
+  halfWidthPct: number | null;
+  distanceToEdgePct: number | null;
+  deployedUsd: number | null;
+  stockSpreadPct: number | null;
+  lastRegularCloseUsd: number | null;
+  liquidityEventsSupported: boolean;
+  complianceMode: "paused" | "eligible";
 }
 
 export async function getPositions() {
-  const [{ replay }, runtime] = await Promise.all([loadArtifacts(), Promise.resolve(runtimeStore.readState())]);
+  const runtime = runtimeStore.readState();
   const policy = runtimeStore.readPolicy();
-  const replayMarketByPool = await loadReplayMarkets(replay);
-  const resultByPool = new Map(replay.pools.map((item) => [item.pool.address, item]));
-  const positions = TRACKED_POOLS.map((pool) => {
-    const result = resultByPool.get(pool.address)!;
-    const { receipts, equityCurve, weekendGaps, pool: _pool, ...replayStats } = result;
-    void [equityCurve, weekendGaps, _pool];
-    const replayMarket = replayMarketByPool.get(pool.address)!;
-    const replayAction = result.finalStatus === "active"
-      ? receipts.findLast(({ action }) => "lowerBinId" in action)?.action : undefined;
-    const replayRange = replayAction && "lowerBinId" in replayAction ? {
-      lowerPrice: replayAction.lowerPrice, upperPrice: replayAction.upperPrice,
-      lowerBinId: replayAction.lowerBinId, upperBinId: replayAction.upperBinId,
-    } : null;
-    const state = runtime.positions[pool.address];
-    const market = runtime.markets[pool.address] ?? replayMarket;
-    const range = state ? state.position : replayRange;
-    const { currentPrice, ts, quoteUsd, usdClose, lastRegularCloseUsd, stockSpreadPct, liquidityEventsSupported } = market;
+  const positions = TRACKED_POOLS.map((pool): LivePosition => {
+    const market = runtime.markets[pool.address];
+    const state = market && runtime.positions[pool.address];
+    const range = state?.position;
+    const currentPrice = market?.currentPrice ?? null;
     const lowerPrice = range?.lowerPrice ?? null;
     const upperPrice = range?.upperPrice ?? null;
-    const complianceMode: "sim_replay_only" | "eligible" =
-      pool.assetClass === "tokenized_stock" && !policy.allowTokenizedStocksLive ? "sim_replay_only" : "eligible";
     return {
-      ...pool, status: state?.status ?? result.finalStatus, source: state ? "runtime" : "replay", ts,
-      currentPrice, quoteUsd, usdClose, lowerPrice, upperPrice, lowerBinId: range?.lowerBinId ?? null,
-      upperBinId: range?.upperBinId ?? null, liquidityEventsSupported, stockSpreadPct, lastRegularCloseUsd,
+      ...pool, source: "live", status: market ? state?.status ?? "idle" : "unchecked",
+      ts: market?.ts ?? null, currentPrice, quoteUsd: market?.quoteUsd ?? null, usdClose: market?.usdClose ?? null,
+      lowerPrice, upperPrice, lowerBinId: range?.lowerBinId ?? null, upperBinId: range?.upperBinId ?? null,
       halfWidthPct: lowerPrice !== null && upperPrice !== null ? halfWidthPctOf(lowerPrice, upperPrice) : null,
       distanceToEdgePct: currentPrice && lowerPrice !== null && upperPrice !== null
         ? 100 * Math.min(currentPrice - lowerPrice, upperPrice - currentPrice) / currentPrice : null,
-      complianceMode,
-      // Capital at entry of the range held now (runtime position, else the replay's last open), for the Positions ledger.
-      deployedUsd: state
-        ? state.status === "active" ? state.position?.entryValueUsd ?? null : null
-        : replayAction && "capitalUsd" in replayAction ? replayAction.capitalUsd : null,
-      replayState: { ...replayMarket, status: result.finalStatus, range: replayRange },
-      replayStats,
+      deployedUsd: state?.status === "active" ? range?.entryValueUsd ?? null : null,
+      stockSpreadPct: market?.stockSpreadPct ?? null, lastRegularCloseUsd: market?.lastRegularCloseUsd ?? null,
+      liquidityEventsSupported: market?.liquidityEventsSupported ?? false,
+      complianceMode: pool.assetClass === "tokenized_stock" && !policy.allowTokenizedStocksLive ? "paused" : "eligible",
     };
   });
   return { positions, updatedAt: runtime.updatedAt };
@@ -215,9 +178,10 @@ const receiptActions: readonly AgentActionKind[] = [
 ];
 
 export async function getReceipts(query: URLSearchParams) {
-  const source = query.get("source") ?? "all";
+  const source = query.get("source") ?? "runtime";
   const pool = query.get("pool");
   const action = query.get("action");
+  const id = query.get("id");
   const outcome = query.get("outcome") ?? "all";
   const limitParam = query.get("limit") ?? "50";
   const limit = Number(limitParam);
@@ -248,7 +212,7 @@ export async function getReceipts(query: URLSearchParams) {
     ({ ...receipt, source: "runtime" as const, audit: null }),
   );
   const matches = [...replayReceipts, ...runtimeReceipts].filter((receipt) => {
-    if (pool && receipt.poolAddress !== pool || action && receipt.action.kind !== action) return false;
+    if (pool && receipt.poolAddress !== pool || action && receipt.action.kind !== action || id && receipt.id !== id) return false;
     switch (outcome) {
       case "wins": return (receipt.audit?.benefitUsd ?? 0) > 0;
       case "mistakes": return (receipt.audit?.benefitUsd ?? 0) < 0;

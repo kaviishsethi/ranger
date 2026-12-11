@@ -1,7 +1,7 @@
 // Brand constants. Rationale, contrast figures and the naming trail live in docs/BRAND.md.
 export const BRAND = {
-  name: "Stillwatch",
-  slug: "stillwatch",
+  name: "Ranger",
+  slug: "ranger",
   tagline: "Keeps your Meteora liquidity in range — even while Wall Street sleeps.",
   logoPath: "/logo.svg",
   faviconPath: "/favicon.svg",
@@ -12,5 +12,5 @@ export const BRAND = {
     paper: "#F4F1EA",
     slate: "#0F1720",
   },
-  memoPrefix: "stillwatch",
+  memoPrefix: "ranger",
 } as const;

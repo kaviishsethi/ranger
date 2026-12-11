@@ -62,12 +62,13 @@ export function binSpan(lower: number, upper: number) {
 
 /**
  * Presentation copy of an engine reason. Storage, memos and replay JSON keep the raw text; only the display rewrites
- * "bins -30349–-26497" (en dash or hyphen joined) as "bins −30349 to −26497".
+ * "bins -30349–-26497" (en dash or hyphen joined) as "bins −30349 to −26497", and "σ1h" as "1h volatility".
  */
 export function prettyReason(reason: string) {
   return reason
     .replace(/bins (-?\d+)\s*[–-]\s*(-?\d+)/g, (_, lo: string, hi: string) => `bins ${binSpan(Number(lo), Number(hi))}`)
-    .replace(/(^|[\s([])-(?=\d)/g, `$1${MINUS}`);
+    .replace(/(^|[\s([])-(?=\d)/g, `$1${MINUS}`)
+    .replace(/σ1h/g, "1h volatility");
 }
 
 const EVIDENCE_LABELS: Record<string, string> = {

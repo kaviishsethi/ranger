@@ -8,12 +8,12 @@ type ActionKind = Receipt["action"]["kind"];
 
 /** One vocabulary for actions, shared by Receipts, Evidence, the Scorecard audit and the Positions status column. */
 export const actionMeta: Record<ActionKind, { label: string; tone: Tone }> = {
-  open: { label: "Opened", tone: "green" },
-  recenter: { label: "Recentered", tone: "lilac" },
+  open: { label: "Opened", tone: "sage" },
+  recenter: { label: "Recentered", tone: "copper" },
   widen_pre_close: { label: "Widened", tone: "amber" },
   park_weekend: { label: "Parked for close", tone: "amber" },
-  reenter_open: { label: "Re-entered", tone: "lilac" },
-  exit_danger: { label: "Danger exit", tone: "coral" },
+  reenter_open: { label: "Re-entered", tone: "copper" },
+  exit_danger: { label: "Danger exit", tone: "rose" },
   skip_policy: { label: "Policy skip", tone: "hollow" },
   hold: { label: "Held", tone: "neutral" },
   close: { label: "Closed", tone: "neutral" },
@@ -22,6 +22,10 @@ export const actionMeta: Record<ActionKind, { label: string; tone: Tone }> = {
 export function actionLabel(kind: string) {
   return actionMeta[kind as ActionKind]?.label ?? kind.replaceAll("_", " ");
 }
+
+/** How a receipt came to be, in one vocabulary shared by the Receipts list and Evidence. */
+export const receiptKind = (receipt: Receipt) =>
+  receipt.source === "replay" ? "Backtest receipt" : receipt.mode === "live" ? "Mainnet execution" : "Mainnet proposal";
 
 export function ActionBadge({ kind }: { kind: ActionKind }) {
   const meta = actionMeta[kind];
@@ -64,7 +68,7 @@ export function receiptSummary(receipt: Receipt) {
   return prettyReason(reason);
 }
 
-const auditText: Record<AuditEntry["label"], string> = {
+export const auditText: Record<AuditEntry["label"], string> = {
   gap_avoided: "Gap avoided",
   helpful_exit: "Helpful exit",
   helpful_recenter: "Helpful recenter",
@@ -72,13 +76,14 @@ const auditText: Record<AuditEntry["label"], string> = {
   churn_loss: "Churn",
 };
 
+/** Post-hoc audit verdict on its botanical wash: deep sage 8.6:1 on #e3e9d8, deep rose 7.2:1 on #f4e1dc. */
 export function OutcomeBadge({ audit }: { audit: AuditEntry }) {
   const good = audit.benefitUsd >= 0;
   return (
     <span
       className={clsx(
-        "num inline-flex h-6 shrink-0 items-center rounded-[4px] px-2 text-[12.5px] whitespace-nowrap",
-        good ? "bg-green/12 text-green" : "bg-coral/12 text-coral",
+        "num inline-flex h-6 shrink-0 items-center rounded-[4px] border px-2 text-[13px] font-semibold whitespace-nowrap",
+        good ? "border-[#b9c8a8] bg-sage-wash text-green-deep" : "border-[#e2bdb3] bg-rose-wash text-coral-deep",
       )}
     >
       {auditText[audit.label]} {usd(audit.benefitUsd, { signed: true })}

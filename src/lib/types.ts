@@ -87,7 +87,7 @@ export interface MarketSessionState {
   etLabel: string;
 }
 
-export type RunMode = "replay" | "simulate" | "live";
+export type RunMode = "replay" | "live";
 
 export interface PolicyConfig {
   allowedPoolAddresses: string[];
@@ -106,6 +106,16 @@ export interface PolicyConfig {
   maxLiquidityOutflowPct: number;
   minDailyVolumeUsd: number;
 }
+
+/**
+ * A PUT /api/policy body. Every field is optional; `allowedPoolAddresses` replaces the whole list, while
+ * `allowedPoolsAdd` / `allowedPoolsRemove` change single pools against the latest stored list, so two operators
+ * toggling different pools never undo each other.
+ */
+export type PolicyPatch = Partial<PolicyConfig> & {
+  allowedPoolsAdd?: string[];
+  allowedPoolsRemove?: string[];
+};
 
 export interface PositionState {
   poolAddress: string;

@@ -2,12 +2,12 @@ import { Keypair, PublicKey, Transaction, type Connection } from "@solana/web3.j
 import { describe, expect, it, vi } from "vitest";
 import { memoPreview } from "../src/engine/agent";
 import { TRACKED_POOLS } from "../src/lib/pools";
-import type { AgentReceipt } from "../src/lib/types";
+import type { RuntimeReceipt } from "../src/server/runtime-store";
 import { SPL_MEMO_PROGRAM_ID } from "../src/solana/constants";
 import { buildMemoInstruction, buildUnsignedMemoTransaction, encodeReceiptMemo, parseReceiptMemo, verifyOnchainMemoSignature } from "../src/solana/memo";
 
 const pool = TRACKED_POOLS[0];
-const receipt: AgentReceipt = {
+const receipt: RuntimeReceipt = {
   id: "open-receipt",
   poolAddress: pool.address,
   ts: 1_796_929_200,
@@ -16,19 +16,22 @@ const receipt: AgentReceipt = {
   evidence: [],
   memo: "",
   equityUsd: 10000,
+  mode: "propose",
 };
 receipt.memo = memoPreview(receipt.poolAddress, receipt.ts, receipt.action, "open");
 
 describe("SPL Memo receipts", () => {
   it("round-trips a compact receipt and still reads legacy replay previews", () => {
     const encoded = encodeReceiptMemo(receipt);
-    expect(encoded).toMatch(/^stillwatch\|v1\|HTvjzsfX\|open\|1796929200\|-30000:-25500\|open\|[a-f0-9]{8}$/);
+    expect(encoded).toMatch(/^ranger\|v1\|HTvjzsfX\|open\|1796929200\|-30000:-25500\|open\|[a-f0-9]{8}$/);
     expect(Buffer.byteLength(encoded, "utf8")).toBeLessThanOrEqual(200);
     expect(parseReceiptMemo(encoded)).toEqual({
       version: "v1", poolPrefix: "HTvjzsfX", action: "open", ts: receipt.ts,
       range: { lowerBinId: -30000, upperBinId: -25500 }, code: "open", sha8: encoded.slice(-8),
     });
     expect(parseReceiptMemo(receipt.memo).sha8).toBeNull();
+    const liveReceipt: RuntimeReceipt = { ...receipt, mode: "live" };
+    expect(encodeReceiptMemo(liveReceipt)).toBe(encoded);
     expect(encodeReceiptMemo({ ...receipt, reason: "Updated evidence." })).not.toBe(encoded);
   });
 

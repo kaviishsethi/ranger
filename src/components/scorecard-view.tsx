@@ -1,13 +1,13 @@
 "use client";
 
 import clsx from "clsx";
-import { ChevronDown } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { integer, isoDay, pct, prettyReason, tone, usd } from "@/lib/format";
 import { EquityChart } from "./equity-chart";
+import { ArchCrest, FleuronDivider } from "./ornament";
 import { actionLabel, OutcomeBadge } from "./receipt-meta";
-import type { AuditEntry, Scorecard, WeekendAggregate } from "./types";
-import { FigureLabel, Panel, selectClass, Tag } from "./ui";
+import type { AuditEntry, Scorecard, ScorecardPool, WeekendAggregate } from "./types";
+import { ArrowAction, Disclosure, FigureLabel, SelectChevron, selectClass, Tag } from "./ui";
 
 const Money = ({ value, className }: { value: number; className?: string }) => (
   <span className={clsx("num whitespace-nowrap", tone(value), className)}>{usd(value, { signed: true })}</span>
@@ -15,72 +15,98 @@ const Money = ({ value, className }: { value: number; className?: string }) => (
 
 const Nowrap = ({ children }: { children: ReactNode }) => <span className="whitespace-nowrap">{children}</span>;
 
-function H2({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
+function H2({ id, children, sub }: { id: string; children: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="mb-4 flex flex-col gap-1">
-      <h2 className="m-0 text-[20px] leading-[1.2] font-[480] tracking-[0.02em] text-ink">{children}</h2>
-      {sub && <p className="m-0 max-w-[68ch] text-[14.5px] leading-[1.45] text-ink-soft">{sub}</p>}
+    <div className="mb-3 flex flex-col gap-1.5 sm:mb-4">
+      <h2 id={id} className="m-0 font-display text-[24px] leading-[1.18] font-semibold tracking-[-0.01em] text-ink sm:text-[26px]">{children}</h2>
+      {sub && <p className="m-0 max-w-[70ch] text-[15px] leading-[1.5] text-ink-soft">{sub}</p>}
     </div>
   );
 }
 
-export function ScorecardView({ scorecard }: { scorecard: Scorecard }) {
+export function ScorecardView({ scorecard, pool, onPoolChange, onInspect }: {
+  scorecard: Scorecard;
+  pool: string | null;
+  onPoolChange: (pool: string | null) => void;
+  onInspect: (entry: AuditEntry) => void;
+}) {
   const { pools, weekendGapReport: weekend, mistakesAudit: audit, startCapitalUsd } = scorecard;
-  const sum = (pick: (p: Scorecard["pools"][number]) => number) => pools.reduce((total, p) => total + pick(p), 0);
+  const sum = (pick: (p: ScorecardPool) => number) => pools.reduce((total, p) => total + pick(p), 0);
   const agent = sum((p) => p.agentPnlUsd);
   const hold = sum((p) => p.holdPnlUsd);
   const staticRange = sum((p) => p.staticRangePnlUsd);
   const startTotal = startCapitalUsd * pools.length;
+  // Windows differ by pool (crypto, stock and DLMM Pro histories have different depths), so the span is read, not assumed.
+  const longestDays = Math.round(Math.max(...pools.map((p) => p.toTs - p.fromTs)) / 86_400);
 
   return (
-    <div className="flex flex-col gap-12">
-      <div className="flex flex-col gap-1">
-        <h1 className="m-0 text-[24px] leading-[1.2] font-[480] tracking-[0.01em] text-ink">Scorecard</h1>
-        <p className="num m-0 text-[15px] text-ink-soft">
-          Replay over real CoinGecko pool history · {pools.length} pools · {usd(startCapitalUsd, { whole: true })} each, marked at the last
-          candle · snapshot {scorecard.snapshot.generatedAt.slice(0, 10)}
-        </p>
+    <div className="flex flex-col gap-6 sm:gap-12">
+      <div className="flex flex-col gap-4 sm:gap-6">
+        <div className="flex flex-col gap-1">
+          <h1 id="heading-scorecard" tabIndex={-1} className="m-0 scroll-mt-28 font-display text-[34px] leading-[1.05] font-semibold tracking-[-0.015em] text-ink outline-none sm:text-[38px]">
+            Scorecard
+          </h1>
+          {/* On a phone the totals plate says this in its own words, which keeps the equity curve above the fold. */}
+          <p className="num m-0 text-[15px] text-ink-soft max-sm:hidden">
+            Historical backtest · {pools.length} pools · {usd(startCapitalUsd, { whole: true })} each · up to {longestDays} days of
+            CoinGecko pool history, marked at the last candle
+          </p>
+        </div>
+
+        {/* The financial truth leads: what the agent made or lost. Its two benchmark edges sit right beside it. */}
+        <section aria-label="Totals across all pools" className="plate-framed mt-3 p-1.5">
+          <ArchCrest />
+          <div className="grid grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_1.1fr]">
+            <HeroCell
+              lead
+              label="Agent net"
+              className="col-span-2 border-b border-line lg:col-span-1 lg:border-r lg:border-b-0"
+              note={`Historical backtest · snapshot ${scorecard.snapshot.generatedAt.slice(0, 10)}`}
+              scope={`on ${usd(startTotal, { whole: true })}`}
+              sub={`On ${usd(startTotal, { whole: true })} across ${pools.length} pools`}
+            >
+              <Money value={agent} />
+            </HeroCell>
+            <HeroCell label="Edge vs 50/50 hold" className="border-r border-line" sub={<>50/50 hold <Nowrap>{usd(hold, { whole: true })}</Nowrap></>}>
+              <Money value={agent - hold} />
+            </HeroCell>
+            <HeroCell label="Edge vs static ±10%" className="lg:border-r lg:border-line" sub={<>Static range <Nowrap>{usd(staticRange, { whole: true })}</Nowrap></>}>
+              <Money value={agent - staticRange} />
+            </HeroCell>
+            <HeroCell label="Fees · IL · swap" className="max-lg:hidden" sub="IL, impermanent loss: value a range gives up against holding as prices move">
+              <dl className="m-0 flex flex-col gap-0.5 font-sans text-[15px] leading-[1.35] tracking-normal">
+                {([["Fees", sum((p) => p.feesUsd)], ["IL", sum((p) => p.impermanentLossUsd)], ["Swap", -sum((p) => p.swapCostsUsd)]] as const).map(([label, value]) => (
+                  <div key={label} className="flex items-baseline justify-between gap-3">
+                    <dt className="text-ink-soft">{label}</dt>
+                    <dd className="m-0 font-serif font-medium"><Money value={value} /></dd>
+                  </div>
+                ))}
+              </dl>
+            </HeroCell>
+          </div>
+        </section>
       </div>
 
-      {/* Ledger strip: the two edges lead, the absolute figures follow. */}
-      <section className={gridStrip("lg:grid-cols-4")} aria-label="Totals across all pools">
-        <LedgerCell hero label="Edge vs 50/50 hold" sub={<><Nowrap>Agent {usd(agent, { whole: true })}</Nowrap> · <Nowrap>hold {usd(hold, { whole: true })}</Nowrap></>}>
-          <Money value={agent - hold} />
-        </LedgerCell>
-        <LedgerCell hero label="Edge vs static ±10% range" sub={<>Static range <Nowrap>{usd(staticRange, { whole: true })}</Nowrap></>}>
-          <Money value={agent - staticRange} />
-        </LedgerCell>
-        <LedgerCell label="Agent net" sub={`on ${usd(startTotal, { whole: true })} across ${pools.length} pools`}>
-          <Money value={agent} />
-        </LedgerCell>
-        <LedgerCell label="Fees · IL · swap costs" sub="What the agent earned and paid">
-          <dl className="m-0 flex flex-col gap-0.5 text-[15px] leading-[1.35] tracking-normal">
-            {([["Fees", sum((p) => p.feesUsd)], ["IL", sum((p) => p.impermanentLossUsd)], ["Swap", -sum((p) => p.swapCostsUsd)]] as const).map(([label, value]) => (
-              <div key={label} className="flex items-baseline justify-between gap-3">
-                <dt className="text-ink-soft">{label}</dt>
-                <dd className="m-0"><Money value={value} /></dd>
-              </div>
-            ))}
-          </dl>
-        </LedgerCell>
-      </section>
-
-      <EquitySection scorecard={scorecard} />
+      <EquitySection scorecard={scorecard} pool={pool} onPoolChange={onPoolChange} />
+      <FleuronDivider className="mx-auto w-full max-w-[560px]" />
       <PoolsTable scorecard={scorecard} />
-      <WeekendSection weekend={weekend} />
-      <AuditSection audit={audit} />
+      <AuditSection weekend={weekend} audit={audit} onInspect={onInspect} />
 
-      <section>
-        <H2>Method and data notes</H2>
-        <ul className="m-0 flex max-w-[68ch] flex-col gap-2 pl-5 text-[14.5px] leading-[1.5] text-ink-soft marker:text-muted">
-          {scorecard.dataNotes.map((note) => <li key={note}>{note}</li>)}
-        </ul>
-        <Details summary={`Replay assumptions (${scorecard.assumptions.length})`}>
-          <ol className="m-0 flex max-w-[68ch] flex-col gap-2 pl-5 text-[14px] leading-[1.5] text-ink-soft marker:text-muted">
-            {scorecard.assumptions.map((line) => <li key={line}>{line}</li>)}
-          </ol>
-        </Details>
-        <p className="mt-5 mb-0 text-[12px] leading-[1.5] tracking-[0.02em] text-muted">
+      <section aria-labelledby="method">
+        <H2 id="method">Method and data notes</H2>
+        <div className="flex flex-col">
+          <Disclosure summary={`Data notes (${scorecard.dataNotes.length})`}>
+            <ul className="m-0 flex max-w-[70ch] flex-col gap-2 pl-5 text-[14.5px] leading-[1.5] text-ink-soft marker:text-muted">
+              {scorecard.dataNotes.map((note) => <li key={note}>{note}</li>)}
+            </ul>
+          </Disclosure>
+          <Disclosure summary={`Backtest assumptions (${scorecard.assumptions.length})`}>
+            <ol className="m-0 flex max-w-[70ch] flex-col gap-2 pl-5 text-[14.5px] leading-[1.5] text-ink-soft marker:text-muted">
+              {scorecard.assumptions.map((line) => <li key={line}>{line}</li>)}
+            </ol>
+          </Disclosure>
+        </div>
+        <p className="mt-4 mb-0 text-[12.5px] leading-[1.5] text-muted">
           Full manifest sha256 <span className="font-mono break-all">{scorecard.snapshot.manifestSha256}</span>
         </p>
       </section>
@@ -88,79 +114,186 @@ export function ScorecardView({ scorecard }: { scorecard: Scorecard }) {
   );
 }
 
-/** Hairline-divided strip: a 1px gap over the divider colour, so cells never double their borders when they wrap. */
-const gridStrip = (cols: string) =>
-  clsx("grid grid-cols-2 gap-px overflow-hidden rounded-[12px] bg-line shadow-[inset_0_0_0_1px_var(--color-line)] p-px", cols);
-
-function LedgerCell({ label, sub, hero, children }: { label: string; sub: ReactNode; hero?: boolean; children: ReactNode }) {
+function HeroCell({ label, sub, note, scope, lead, className, children }: {
+  label: string;
+  sub: ReactNode;
+  /** A short form of `sub` set beside the lead figure on a phone. */
+  scope?: ReactNode;
+  /** What the figures are, set beside the label: the backtest and its snapshot date. */
+  note?: ReactNode;
+  /** The primary figure: set larger, with its scope (`sub`) beside it on a phone so the chart stays above the fold. */
+  lead?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <div className={clsx("flex min-w-0 flex-col gap-1.5 px-4 py-4 sm:px-5", hero ? "bg-raised" : "bg-panel")}>
-      <FigureLabel>{label}</FigureLabel>
-      <div className={clsx("leading-[1.15] tracking-[0.01em]", hero ? "text-[24px] font-[480] sm:text-[32px]" : "text-[20px] sm:text-[24px]")}>{children}</div>
-      <div className="num text-[12.5px] text-ink-soft">{sub}</div>
+    <div className={clsx("flex min-w-0 flex-col px-3.5 sm:px-6 sm:py-5", lead ? "gap-1 pt-4 pb-3 sm:gap-1.5" : "gap-1 py-3 sm:gap-1.5", className)}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <FigureLabel className="shrink-0">{label}</FigureLabel>
+        {note && <span className="num text-[13px] leading-[1.4] text-ink-soft lg:hidden">{note}</span>}
+      </div>
+      <div className={clsx("flex flex-wrap items-baseline gap-x-3 font-serif leading-[1.1] font-medium tracking-[-0.01em]", lead ? "text-[32px] sm:text-[38px]" : "text-[22px] sm:text-[28px]")}>
+        {children}
+        {lead && <span className="num font-sans text-[13.5px] leading-[1.4] font-normal tracking-normal text-ink-soft lg:hidden">{scope ?? sub}</span>}
+      </div>
+      <div className={clsx("num text-[13.5px] leading-[1.4] text-ink-soft", lead && "max-lg:hidden")}>{sub}</div>
+      {note && <div className="num text-[13px] leading-[1.4] text-muted max-lg:hidden">{note}</div>}
     </div>
   );
 }
 
-function Details({ summary, children }: { summary: string; children: ReactNode }) {
-  return (
-    <details className="group mt-4">
-      <summary className="inline-flex h-11 cursor-pointer list-none items-center gap-2 text-[14px] font-[420] text-link transition-colors duration-300 ease-calm hover:text-lilac [&::-webkit-details-marker]:hidden">
-        <ChevronDown aria-hidden className="size-4 transition-transform duration-300 group-open:rotate-180" />
-        {summary}
-      </summary>
-      <div className="mt-2">{children}</div>
-    </details>
-  );
+/** Scorecard pools grouped as in Receipts: live crypto venues, tokenized equities, exited pools. */
+function poolGroups(pools: ScorecardPool[]) {
+  return [
+    { label: "Crypto venues", pools: pools.filter((p) => p.finalStatus !== "exited" && p.pool.assetClass === "crypto") },
+    { label: "Tokenized equities", pools: pools.filter((p) => p.finalStatus !== "exited" && p.pool.assetClass === "tokenized_stock") },
+    { label: "Exited pools", pools: pools.filter((p) => p.finalStatus === "exited") },
+  ].filter((group) => group.pools.length > 0);
 }
 
-function EquitySection({ scorecard }: { scorecard: Scorecard }) {
-  const [address, setAddress] = useState(scorecard.pools[0].pool.address);
+function EquitySection({ scorecard, pool: address, onPoolChange }: {
+  scorecard: Scorecard;
+  pool: string | null;
+  onPoolChange: (pool: string | null) => void;
+}) {
   const pool = scorecard.pools.find((p) => p.pool.address === address) ?? scorecard.pools[0];
   return (
-    <section>
-      <H2 sub="Each strategy starts from the same endowment, half of each token at the first candle, so the lines share an origin.">
+    <section aria-labelledby="equity">
+      <H2 id="equity" sub={<span className="max-sm:hidden">Each strategy starts from the same endowment, half of each token at the first candle, so the lines share an origin.</span>}>
         Equity from {usd(scorecard.startCapitalUsd, { whole: true })}
       </H2>
-      <Panel className="p-4 sm:p-5">
-        <EquityChart
-          points={pool.equityCurve}
-          start={scorecard.startCapitalUsd}
-          controls={
-            <label className="relative">
-              <span className="sr-only">Pool</span>
-              <select value={address} onChange={(event) => setAddress(event.target.value)} data-primary-filter="" className={selectClass}>
-                {scorecard.pools.map((p) => <option key={p.pool.address} value={p.pool.address}>{p.pool.name}</option>)}
-              </select>
-              <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-ink-soft" />
-            </label>
-          }
-        />
-        <p className="num mt-3 mb-0 text-[12.5px] text-muted">
-          {isoDay(pool.fromTs)} → {isoDay(pool.toTs)} · {integer(pool.candles)} real hourly candles
-          {pool.syntheticHours ? `, ${integer(pool.syntheticHours)} empty hours carried at the previous close` : ""}
-          {pool.pool.category === "dead" ? " · dead pool" : ""}
-        </p>
-      </Panel>
+      <EquityChart
+        points={pool.equityCurve}
+        start={scorecard.startCapitalUsd}
+        controls={
+          <label className="relative w-full sm:w-fit">
+            <span className="sr-only">Pool to chart</span>
+            <select
+              value={pool.pool.address}
+              onChange={(event) => onPoolChange(event.target.value)}
+              data-primary-filter=""
+              className={clsx(selectClass, "w-full sm:w-[260px]")}
+            >
+              {poolGroups(scorecard.pools).map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.pools.map((p) => <option key={p.pool.address} value={p.pool.address}>{p.pool.name}</option>)}
+                </optgroup>
+              ))}
+            </select>
+            <SelectChevron />
+          </label>
+        }
+        footnote={
+          <p className="num m-0 text-[13px] text-muted">
+            {integer(pool.candles)} real hourly candles
+            {pool.syntheticHours ? `, ${integer(pool.syntheticHours)} empty hours carried at the previous close` : ""}
+            {pool.pool.category === "dead" ? " · dead pool" : ""}
+          </p>
+        }
+      />
     </section>
   );
 }
 
-const thBase = "py-2.5 pr-4 text-[12px] font-[400] tracking-[0.02em] whitespace-nowrap text-muted";
+/** A horizontally scrolling table region with a warm fade on the edge that still has columns beyond it. */
+function ScrollTable({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const update = () => setMore(node.scrollLeft + node.clientWidth < node.scrollWidth - 2);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    node.addEventListener("scroll", update, { passive: true });
+    return () => {
+      observer.disconnect();
+      node.removeEventListener("scroll", update);
+    };
+  }, []);
+  return (
+    <div className={clsx("relative overflow-hidden rounded-[6px] border border-line-strong bg-raised", className)}>
+      <div ref={ref} role="region" aria-label={label} tabIndex={0} className="scroll-quiet overflow-x-auto focus-visible:-outline-offset-2">
+        {children}
+      </div>
+      <div
+        aria-hidden
+        className={clsx(
+          "pointer-events-none absolute inset-y-0 right-0 w-12 bg-linear-to-l from-raised to-transparent transition-opacity duration-200",
+          more ? "opacity-100" : "opacity-0",
+        )}
+      />
+    </div>
+  );
+}
+
+function PoolTags({ pool }: { pool: ScorecardPool["pool"] }) {
+  return (
+    <>
+      {pool.category === "dead" && <Tag>Dead</Tag>}
+      {pool.assetClass === "tokenized_stock" && pool.category !== "dead" && <Tag tone="amber">Stock</Tag>}
+    </>
+  );
+}
+
+/**
+ * The per-pool backtest on a phone: one ruled entry per pool with the four figures that decide it, instead of an
+ * eleven-column table scrolled sideways. From 640px up the full table takes over.
+ */
+function PoolLedger({ pools }: { pools: ScorecardPool[] }) {
+  return (
+    <ul aria-label="Per-pool backtest performance" className="m-0 flex list-none flex-col rounded-[6px] border border-line-strong bg-raised p-0 sm:hidden">
+      {pools.map((p) => (
+        <li key={p.pool.address} className="flex flex-col gap-2 border-t border-line px-4 py-3.5 first:border-t-0">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-display text-[19px] leading-[1.2] font-semibold text-ink">{p.pool.name}</span>
+            <PoolTags pool={p.pool} />
+          </span>
+          <dl className="num m-0 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[14px]">
+            {([
+              ["Agent net", <Money key="a" value={p.agentPnlUsd} />],
+              ["Edge vs hold", <Money key="h" value={p.agentPnlUsd - p.holdPnlUsd} />],
+              ["Edge vs static", <Money key="s" value={p.agentPnlUsd - p.staticRangePnlUsd} />],
+              ["Fees / IL", <span key="f" className="whitespace-nowrap"><Money value={p.feesUsd} /> <span className="text-muted">/</span> <Money value={p.impermanentLossUsd} /></span>],
+            ] as [string, ReactNode][]).map(([label, value]) => (
+              <div key={label} className="flex min-w-0 flex-col">
+                <dt className="text-[12.5px] text-muted">{label}</dt>
+                <dd className="m-0 font-serif text-[15.5px] font-medium">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const thBase = "py-3 pr-4 text-[12px] font-semibold tracking-[0.06em] uppercase whitespace-nowrap text-muted";
 const th = `${thBase} text-right`;
 const td = "py-3 pr-4 text-right whitespace-nowrap";
 
 function PoolsTable({ scorecard }: { scorecard: Scorecard }) {
   return (
-    <section>
-      <H2 sub="Fees are the agent’s, with fee APR on deployed capital. IL and swap costs are what the agent paid. Rebal counts recenters and pre-close widens; False counts exits the audit judged unhelpful.">
-        All {scorecard.pools.length} pools
+    <section aria-labelledby="pools">
+      <H2
+        id="pools"
+        sub={
+          <>
+            Fees are what the agent earned, with fee APR on deployed capital. IL (impermanent loss, the value a range gives
+            up against simply holding as prices move) and swap are what it paid.
+            <span className="max-sm:hidden"> Rebal counts recenters and pre-close widens; False counts exits the audit judged unhelpful.</span>
+          </>
+        }
+      >
+        Per-pool backtest performance
       </H2>
-      <Panel className="scroll-quiet overflow-x-auto">
-        <table className="num w-full min-w-[1040px] border-collapse text-[14px]">
+      <PoolLedger pools={scorecard.pools} />
+      <ScrollTable label="Per-pool backtest performance" className="max-sm:hidden">
+        <table className="num w-full min-w-[1040px] border-collapse text-[14.5px]">
           <thead>
-            <tr className="border-b border-line">
-              <th className={clsx(thBase, "sticky left-0 z-10 bg-panel pl-4 text-left sm:pl-5")}>Pool</th>
+            <tr className="border-b border-line-strong">
+              <th className={clsx(thBase, "sticky left-0 z-10 bg-raised pl-4 text-left sm:pl-5")}>Pool</th>
               <th className={th}>Agent PnL</th>
               <th className={th}>Hold PnL</th>
               <th className={th}>Static PnL</th>
@@ -175,12 +308,11 @@ function PoolsTable({ scorecard }: { scorecard: Scorecard }) {
           </thead>
           <tbody>
             {scorecard.pools.map((p) => (
-              <tr key={p.pool.address} className="border-t border-line first:border-t-0">
-                <td className="sticky left-0 z-10 bg-panel py-3 pr-4 pl-4 text-left sm:pl-5">
+              <tr key={p.pool.address} className="border-t border-line first:border-t-0 hover:bg-wash">
+                <td className="sticky left-0 z-10 bg-raised py-3 pr-4 pl-4 text-left sm:pl-5">
                   <span className="flex items-center gap-2 whitespace-nowrap">
-                    <span className="text-ink">{p.pool.name}</span>
-                    {p.pool.category === "dead" && <Tag>Dead</Tag>}
-                    {p.pool.assetClass === "tokenized_stock" && p.pool.category !== "dead" && <Tag tone="amber">Stock</Tag>}
+                    <span className="font-semibold text-ink">{p.pool.name}</span>
+                    <PoolTags pool={p.pool} />
                   </span>
                 </td>
                 <td className={td}><Money value={p.agentPnlUsd} /></td>
@@ -197,63 +329,163 @@ function PoolsTable({ scorecard }: { scorecard: Scorecard }) {
             ))}
           </tbody>
         </table>
-      </Panel>
+      </ScrollTable>
     </section>
   );
 }
 
-function AggregatePanel({ title, note, data }: { title: string; note: string; data: WeekendAggregate }) {
+function AuditSection({ weekend, audit, onInspect }: {
+  weekend: Scorecard["weekendGapReport"];
+  audit: Scorecard["mistakesAudit"];
+  onInspect: (entry: AuditEntry) => void;
+}) {
+  const counts = audit.counts as Record<string, number>;
+  const net = audit.netBenefitUsd as Record<string, number>;
+  const held = weekend.aggregateWhileAgentDeployed;
+  const helpful = ["helpful_exit", "gap_avoided", "helpful_recenter"];
+  const costly = ["false_exit", "churn_loss"];
+  const total = (keys: string[], from: Record<string, number>) => keys.reduce((s, k) => s + (from[k] ?? 0), 0);
+
   return (
-    <Panel className="flex flex-col gap-4 p-4 sm:p-5">
-      <div className="flex flex-col gap-1">
-        <h3 className="m-0 text-[16px] font-[480] text-ink">{title}</h3>
-        <p className="num m-0 text-[13px] text-ink-soft">{note}</p>
-      </div>
-      <div>
-        <FigureLabel>Agent vs static range</FigureLabel>
-        <div className="mt-1 text-[30px] leading-[1.1] tracking-[0.02em]"><Money value={data.netVsStaticUsd} /></div>
-        <div className="num mt-1 text-[13px] text-muted">
-          beat static in {data.agentBeatStaticWindows}, trailed in {data.agentTrailedStaticWindows} of {data.windows} windows
+    <section aria-labelledby="audit">
+      <H2
+        id="audit"
+        sub={
+          <>
+            Each danger exit, weekend park and recenter is judged against simply keeping the previous position for 24 hours,
+            or until Monday’s open plus 30 minutes for weekend parks. Over a weekend, tokenized stocks keep trading on thin
+            liquidity while the NYSE is shut.
+          </>
+        }
+      >
+        Weekend gaps and decision audit
+      </H2>
+
+      <div className="plate-framed p-1.5">
+        <div className="grid grid-cols-2 lg:grid-cols-4">
+          <AuditFigure label="Weekends, agent vs static" className="border-r border-b border-line lg:border-b-0" value={<Money value={held.netVsStaticUsd} />}>
+            Beat the static range in {held.agentBeatStaticWindows} of {held.windows} held windows
+          </AuditFigure>
+          <AuditFigure label="Weekend gap loss avoided" className="border-b border-line lg:border-r lg:border-b-0" value={<Money value={held.gapLossAvoidedUsd} />}>
+            After giving up {usd(held.feesForegoneUsd, { whole: true })} in fees while parked
+          </AuditFigure>
+          <AuditFigure label="Helpful decisions" className="border-r border-line" value={<Money value={total(helpful, net)} />}>
+            {integer(total(helpful, counts))} exits, parks and recenters that paid
+          </AuditFigure>
+          <AuditFigure label="False exits and churn" value={<Money value={total(costly, net)} />}>
+            {integer(total(costly, counts))} decisions that cost money
+          </AuditFigure>
         </div>
       </div>
-      <dl className="m-0 flex flex-col">
-        {([
-          ["Agent PnL", <Money key="a" value={data.agentWindowPnlUsd} />],
-          ["Static range PnL", <Money key="s" value={data.staticWindowPnlUsd} />],
-          ["50/50 hold PnL", <Money key="h" value={data.holdWindowPnlUsd} />],
-          ["Gap loss avoided", <Money key="g" value={data.gapLossAvoidedUsd} />],
-          ["Fees foregone", <Money key="f" value={-data.feesForegoneUsd} />],
-          ["Max weekend spread", data.maxAbsWeekendSpreadPct === null ? "—" : pct(data.maxAbsWeekendSpreadPct)],
-          ["Mean Monday gap", data.meanAbsMondayGapPct === null ? "—" : pct(data.meanAbsMondayGapPct)],
-        ] as [string, ReactNode][]).map(([label, value]) => (
-          <div key={label} className="flex items-baseline justify-between gap-3 border-t border-line py-2 text-[14px]">
-            <dt className="text-ink-soft">{label}</dt>
-            <dd className="num m-0 text-ink">{value}</dd>
+
+      <p className="mt-3 mb-0 flex max-w-[76ch] gap-2.5 text-[14px] leading-[1.5] text-ink-soft">
+        <i aria-hidden className="mt-[7px] size-[7px] shrink-0 rounded-full bg-amber" />
+        <span><span className="font-semibold text-ink">Short history.</span> {weekend.historyDisclosure.summary}</span>
+      </p>
+
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:gap-8">
+        <AuditList title="Top 3 agent wins" entries={audit.topWins.slice(0, 3)} onInspect={onInspect} />
+        <AuditList title="Top 3 false exits and misses" entries={audit.worstMistakes.slice(0, 3)} onInspect={onInspect} />
+      </div>
+
+      <div className="mt-4 flex flex-col">
+        <Disclosure summary={`All ${audit.topWins.length} wins and ${audit.worstMistakes.length} misses`}>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:gap-8">
+            <AuditList title="Wins" entries={audit.topWins} onInspect={onInspect} />
+            <AuditList title="Misses" entries={audit.worstMistakes} onInspect={onInspect} />
           </div>
-        ))}
-      </dl>
-    </Panel>
+        </Disclosure>
+        <Disclosure summary="Weekend windows by pool">
+          <WeekendDetail weekend={weekend} />
+        </Disclosure>
+        <Disclosure summary="Scoring method, as the engine records it">
+          <div className="flex max-w-[70ch] flex-col gap-3 text-[14px] leading-[1.55] text-ink-soft">
+            <p className="m-0">{audit.method}</p>
+            <p className="m-0">{weekend.definition}</p>
+          </div>
+        </Disclosure>
+      </div>
+    </section>
   );
 }
 
-function WeekendSection({ weekend }: { weekend: Scorecard["weekendGapReport"] }) {
-  const all = weekend.aggregate;
-  const held = weekend.aggregateWhileAgentDeployed;
+function AuditFigure({ label, value, children, className }: { label: string; value: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <div className={clsx("flex min-w-0 flex-col gap-1.5 px-3.5 py-4 sm:px-6 sm:py-5", className)}>
+      <FigureLabel>{label}</FigureLabel>
+      <div className="font-serif text-[22px] leading-[1.15] font-medium tracking-[-0.01em] sm:text-[26px]">{value}</div>
+      <div className="text-[13.5px] leading-[1.4] text-ink-soft">{children}</div>
+    </div>
+  );
+}
+
+function AuditList({ title, entries, onInspect }: { title: string; entries: AuditEntry[]; onInspect: (entry: AuditEntry) => void }) {
+  return (
+    <div>
+      <h3 className="m-0 mb-2 font-display text-[20px] leading-[1.2] font-semibold text-ink">{title}</h3>
+      <ol className="m-0 flex list-none flex-col border-y border-line-strong p-0">
+        {entries.map((entry) => (
+          <li key={entry.receiptId} className="flex flex-col gap-1.5 border-t border-line py-3.5 first:border-t-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                <span className="font-semibold text-ink">{entry.poolName}</span>
+                <span className="num text-[13px] text-muted">{actionLabel(entry.action)} · {isoDay(entry.ts)}</span>
+              </span>
+              <OutcomeBadge audit={entry} />
+            </div>
+            <p className="m-0 text-[14px] leading-[1.5] text-ink-soft">{prettyReason(entry.reason)}</p>
+            <ArrowAction
+              onClick={() => onInspect(entry)}
+              label={`Inspect receipt: ${entry.poolName}, ${actionLabel(entry.action)} on ${isoDay(entry.ts)}`}
+              data-audit-receipt={entry.receiptId}
+              className="w-fit scroll-mt-28 text-[13.5px]"
+            >
+              Inspect receipt
+            </ArrowAction>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function AggregateRows({ data }: { data: WeekendAggregate }) {
+  return (
+    <dl className="m-0 flex flex-col">
+      {([
+        ["Agent PnL", <Money key="a" value={data.agentWindowPnlUsd} />],
+        ["Static range PnL", <Money key="s" value={data.staticWindowPnlUsd} />],
+        ["50/50 hold PnL", <Money key="h" value={data.holdWindowPnlUsd} />],
+        ["Max weekend spread", data.maxAbsWeekendSpreadPct === null ? "—" : pct(data.maxAbsWeekendSpreadPct)],
+        ["Mean Monday gap", data.meanAbsMondayGapPct === null ? "—" : pct(data.meanAbsMondayGapPct)],
+      ] as [string, ReactNode][]).map(([label, value]) => (
+        <div key={label} className="flex items-baseline justify-between gap-3 border-t border-line py-2 text-[14px]">
+          <dt className="text-ink-soft">{label}</dt>
+          <dd className="num m-0 text-ink">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function WeekendDetail({ weekend }: { weekend: Scorecard["weekendGapReport"] }) {
   const launched = new Map(weekend.historyDisclosure.pools.map((p) => [p.name, p]));
   return (
-    <section>
-      <H2 sub="From Friday’s regular close to Monday’s open, xStock pools keep trading on thin liquidity while the reference market is shut. Each window runs from 60 min before the close to 30 min after the next open.">
-        Tokenized-stock weekend gaps
-      </H2>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <AggregatePanel note={`${held.windows} active windows`} title="Windows where the agent held a position into the close" data={held} />
-        <AggregatePanel note={`${all.windows} windows`} title="Every window, including pools it had already left" data={all} />
+    <div className="flex flex-col gap-5">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <div>
+          <h3 className="m-0 font-display text-[19px] font-semibold text-ink">Held into the close · {weekend.aggregateWhileAgentDeployed.windows} windows</h3>
+          <AggregateRows data={weekend.aggregateWhileAgentDeployed} />
+        </div>
+        <div>
+          <h3 className="m-0 font-display text-[19px] font-semibold text-ink">Every window · {weekend.aggregate.windows} windows</h3>
+          <AggregateRows data={weekend.aggregate} />
+        </div>
       </div>
-
-      <Panel className="scroll-quiet mt-4 overflow-x-auto">
+      <ScrollTable label="Weekend windows by pool">
         <table className="num w-full min-w-[860px] border-collapse text-[14px]">
           <thead>
-            <tr className="border-b border-line">
+            <tr className="border-b border-line-strong">
               <th className={clsx(thBase, "pl-4 text-left sm:pl-5")}>Pool</th>
               <th className={th}>Windows</th>
               <th className={th}>Agent − static</th>
@@ -267,7 +499,7 @@ function WeekendSection({ weekend }: { weekend: Scorecard["weekendGapReport"] })
           <tbody>
             {Object.entries(weekend.perPool).map(([name, row]) => (
               <tr key={name} className="border-t border-line first:border-t-0">
-                <td className="py-3 pr-4 pl-4 text-left whitespace-nowrap text-ink sm:pl-5">{name}</td>
+                <td className="py-3 pr-4 pl-4 text-left font-semibold whitespace-nowrap text-ink sm:pl-5">{name}</td>
                 <td className={clsx(td, "text-ink")}>{row.windows}</td>
                 <td className={td}><Money value={row.netVsStaticUsd} /></td>
                 <td className={td}><Money value={row.gapLossAvoidedUsd} /></td>
@@ -282,73 +514,7 @@ function WeekendSection({ weekend }: { weekend: Scorecard["weekendGapReport"] })
             ))}
           </tbody>
         </table>
-      </Panel>
-
-      <div className="mt-4 flex gap-3 rounded-[12px] bg-amber/8 px-4 py-3 shadow-[inset_0_0_0_1px_rgba(240,168,48,0.28)] sm:px-5">
-        <i aria-hidden className="mt-[7px] size-[7px] shrink-0 rounded-full bg-amber" />
-        <p className="m-0 max-w-[68ch] text-[14px] leading-[1.5] text-ink-soft">
-          <span className="font-[480] text-ink">Short history. </span>
-          {weekend.historyDisclosure.summary}
-        </p>
-      </div>
-      <Details summary="How the windows are scored">
-        <p className="m-0 max-w-[68ch] text-[14px] leading-[1.5] text-ink-soft">{weekend.definition}</p>
-      </Details>
-    </section>
-  );
-}
-
-const auditLabels: { key: AuditEntry["label"]; label: string }[] = [
-  { key: "helpful_exit", label: "Helpful exits" },
-  { key: "gap_avoided", label: "Weekend gaps avoided" },
-  { key: "helpful_recenter", label: "Helpful recenters" },
-  { key: "false_exit", label: "False exits" },
-  { key: "churn_loss", label: "Churn recenters" },
-];
-
-function AuditSection({ audit }: { audit: Scorecard["mistakesAudit"] }) {
-  const counts = audit.counts as Record<string, number>;
-  const net = audit.netBenefitUsd as Record<string, number>;
-  return (
-    <section>
-      <H2 sub={audit.method}>Mistakes and false exits</H2>
-      <div className={gridStrip("sm:grid-cols-3 lg:grid-cols-5")}>
-        {auditLabels.map(({ key, label }) => (
-          <div key={key} className="flex flex-col gap-1 bg-panel px-4 py-4 sm:px-5">
-            <FigureLabel>{label}</FigureLabel>
-            <span className="num text-[22px] tracking-[0.02em] text-ink">{counts[key] ?? 0}</span>
-            <Money value={net[key] ?? 0} className="text-[13px]" />
-          </div>
-        ))}
-        {/* Fills the last cell of the 2- and 3-column layouts so the divider grid stays closed. */}
-        <div aria-hidden className="bg-panel lg:hidden" />
-      </div>
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <AuditList title="Worst decisions" entries={audit.worstMistakes} />
-        <AuditList title="Best decisions" entries={audit.topWins} />
-      </div>
-    </section>
-  );
-}
-
-function AuditList({ title, entries }: { title: string; entries: AuditEntry[] }) {
-  return (
-    <Panel className="p-1.5">
-      <h3 className="m-0 px-3 pt-3 pb-2 text-[15px] font-[480] text-ink sm:px-4">{title}</h3>
-      <ol className="m-0 flex list-none flex-col p-0">
-        {entries.map((entry) => (
-          <li key={entry.receiptId} className="flex flex-col gap-1.5 border-t border-line px-3 py-3 sm:px-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="flex min-w-0 items-baseline gap-2">
-                <span className="truncate text-[14.5px] text-ink">{entry.poolName}</span>
-                <span className="num text-[12.5px] text-muted">{actionLabel(entry.action)} · {isoDay(entry.ts)}</span>
-              </span>
-              <OutcomeBadge audit={entry} />
-            </div>
-            <p className="m-0 text-[13.5px] leading-[1.45] text-ink-soft">{prettyReason(entry.reason)}</p>
-          </li>
-        ))}
-      </ol>
-    </Panel>
+      </ScrollTable>
+    </div>
   );
 }

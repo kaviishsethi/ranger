@@ -1,11 +1,20 @@
 import type { Metadata, Viewport } from "next";
-import { Hanken_Grotesk, IBM_Plex_Mono } from "next/font/google";
+import { Cormorant_Garamond, IBM_Plex_Mono, Source_Sans_3, Source_Serif_4 } from "next/font/google";
 import type { ReactNode } from "react";
 import { BRAND } from "@/lib/brand";
 import "./globals.css";
 
-// Variable axis, so the odd weights the design uses (360 / 420 / 480) render exactly.
-const sans = Hanken_Grotesk({ subsets: ["latin"], variable: "--font-hanken", display: "swap" });
+// Belle Époque display, lining ledger figures, dense interface copy, and codes. The theme maps these to
+// --font-display / --font-serif / --font-sans / --font-mono in globals.css.
+const display = Cormorant_Garamond({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  style: ["normal", "italic"],
+  variable: "--font-cormorant",
+  display: "swap",
+});
+const serif = Source_Serif_4({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-source-serif", display: "swap" });
+const sans = Source_Sans_3({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-source-sans", display: "swap" });
 const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-plex-mono", display: "swap" });
 
 export const metadata: Metadata = {
@@ -14,11 +23,11 @@ export const metadata: Metadata = {
   icons: { icon: BRAND.faviconPath },
 };
 
-export const viewport: Viewport = { themeColor: "#171721", colorScheme: "dark" };
+export const viewport: Viewport = { themeColor: "#d8ddc5", colorScheme: "light" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
+    <html lang="en" className={`${display.variable} ${serif.variable} ${sans.variable} ${mono.variable}`}>
       <body>{children}</body>
     </html>
   );

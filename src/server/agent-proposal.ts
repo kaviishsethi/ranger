@@ -17,6 +17,8 @@ export interface ProposalContext {
   owner?: PublicKey;
   positionSigners: PublicKey[];
   managedPositions: PublicKey[];
+  withdrawable?: { x: bigint; y: bigint };
+  positionReadFailed?: boolean;
   simulate: boolean;
 }
 
@@ -31,7 +33,7 @@ export async function buildUnsignedProposal(input: {
   const { receipt, frame, before, after, policy, context } = input;
   const { owner, positionSigners, managedPositions } = context;
   const { pool, bar } = frame;
-  if (!owner) return { status: "incomplete", transactions: [], message: "Configure SOLANA_OWNER_PUBKEY to build unsigned transactions." };
+  if (!owner) return { status: "incomplete", transactions: [], message: "Configure SOLANA_OWNER_PUBKEY to build unsigned Solana transactions." };
   connection ??= createSolanaConnection();
   let memo: ProposedTransaction;
   try {
@@ -50,17 +52,17 @@ export async function buildUnsignedProposal(input: {
       status = "memo_only";
       if (stockExecutionDisabled) message = "Owner policy limits tokenized-stock proposals to receipt memos.";
     } else {
+      if (context.positionReadFailed || (!before.position && managedPositions.length)) {
+        throw new Error("Solana RPC could not verify the owner's on-chain positions for this proposal.");
+      }
       if ("lowerBinId" in receipt.action) {
         if (receipt.action.capitalUsd > policy.maxCapitalPerPoolUsd) {
           throw new Error("Proposed capital exceeds the owner’s per-pool limit.");
         }
         if (!positionSigners.length) throw new Error("Configure owner-controlled position signer public keys.");
       }
-      if (!before.position && managedPositions.length) {
-        throw new Error("The registered onchain positions have no evaluated virtual position to compare against.");
-      }
       if (before.position && managedPositions.length === 0) {
-        throw new Error("Register the owner-controlled onchain positions to withdraw before building this proposal.");
+        throw new Error("No active on-chain position registered for withdrawal.");
       }
       for (const position of managedPositions) {
         const close = pool.dex === "meteora-dlmm-pro"
@@ -71,9 +73,9 @@ export async function buildUnsignedProposal(input: {
           ...additionalTransactions.map((tx) => ({ ...tx, kind: "meteora" as const })));
       }
 
-      const available = before.position ? positionAmounts(before.position, bar.close) : before.idle ?? { x: 0, y: 0 };
-      let x = atomicTokenAmount(available.x, pool.tokenX.decimals);
-      let y = atomicTokenAmount(available.y, pool.tokenY.decimals);
+      const idle = before.idle ?? { x: 0, y: 0 };
+      let x = context.withdrawable?.x ?? atomicTokenAmount(idle.x, pool.tokenX.decimals);
+      let y = context.withdrawable?.y ?? atomicTokenAmount(idle.y, pool.tokenY.decimals);
       const swapped = async (inputMint: string, outputMint: string, amount: bigint) => {
         const result = await fetchJupiterQuote({
           inputMint, outputMint, amount, ownerPubkey: owner.toBase58(), policy,
@@ -125,7 +127,7 @@ export async function buildUnsignedProposal(input: {
         transactions.push({ base64Tx, instructionsCount, summary, kind: "meteora" },
           ...additionalTransactions.map((tx) => ({ ...tx, kind: "meteora" as const })));
       } else if (receipt.action.kind === "exit_danger" && !after.idle) {
-        if (!managedPositions.length) throw new Error("The simulated withdrawal uses a virtual position or inventory.");
+        if (!managedPositions.length) throw new Error("No active on-chain position registered for withdrawal.");
         if (x > 0n && pool.tokenX.address !== usdc) await swapped(pool.tokenX.address, usdc, x);
         if (y > 0n && pool.tokenY.address !== usdc) await swapped(pool.tokenY.address, usdc, y);
       }
@@ -133,7 +135,7 @@ export async function buildUnsignedProposal(input: {
   } catch (error) {
     transactions.length = 0;
     status = "incomplete";
-    message = error instanceof Error && /^(This range|Configure|Register|The (simulated|registered)|Jupiter |Proposed capital)/.test(error.message)
+    message = error instanceof Error && /^(This range|Configure|Solana RPC could not verify|No active on-chain position|Jupiter |Proposed capital)/.test(error.message)
       ? error.message : "Meteora could not build the complete unsigned transaction sequence.";
   }
 

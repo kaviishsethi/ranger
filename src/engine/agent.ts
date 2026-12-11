@@ -439,7 +439,7 @@ function decisionEvidence(ctx: Context, d: Decision): EvidenceItem {
 }
 
 /**
- * One decision step, shared by replay, simulation and live: accrue the completed bar, read signals,
+ * One decision step, shared by replay and live: accrue the completed bar, read signals,
  * then open, hold, recenter, widen, park, re-enter, exit or skip under the owner's policy.
  */
 export function evaluatePositionStep(state: AgentState, frame: MarketFrame, policy: PolicyConfig): StepResult {

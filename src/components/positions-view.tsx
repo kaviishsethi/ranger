@@ -1,47 +1,64 @@
 "use client";
 
 import clsx from "clsx";
-import { ArrowRight, Lock } from "lucide-react";
-import { useState } from "react";
+import { Lock } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { binSpan, pct, price, usd, utc } from "@/lib/format";
 import { ComparePoolsDialog } from "./compare-pools-dialog";
+import { ArchCrest, FleuronDivider } from "./ornament";
 import type { Overview, Position } from "./types";
-import { chipClass, FigureLabel, StatusDot, type Tone } from "./ui";
+import { ArrowAction, buttonClass, Disclosure, FigureLabel, Segmented, StatusDot, toneDot, type Tone } from "./ui";
 
 type Session = Overview["marketSession"]["session"];
 
 export const sessionMeta: Record<Session, { label: string; short: string; tone: Tone }> = {
-  regular: { label: "NYSE open", short: "Open", tone: "green" },
-  pre: { label: "Pre-market", short: "Pre-market", tone: "lilac" },
-  post: { label: "After hours", short: "After hours", tone: "lilac" },
+  regular: { label: "NYSE open", short: "NYSE open", tone: "sage" },
+  pre: { label: "Pre-market", short: "Pre-market", tone: "amber" },
+  post: { label: "After hours", short: "After hours", tone: "amber" },
   closed_overnight: { label: "NYSE closed · Overnight", short: "Closed overnight", tone: "neutral" },
-  closed_weekend: { label: "NYSE closed · Weekend", short: "Closed for the weekend", tone: "amber" },
-  closed_holiday: { label: "NYSE closed · Holiday", short: "Closed for a holiday", tone: "amber" },
+  closed_weekend: { label: "NYSE closed · Weekend", short: "Weekend close", tone: "amber" },
+  closed_holiday: { label: "NYSE closed · Holiday", short: "Holiday close", tone: "amber" },
 };
 
 /** Status vocabulary, shared with the Receipts action labels (a danger exit and a park read the same in both views). */
 export const statusMeta: Record<Position["status"], { label: string; tone: Tone; idle: string }> = {
-  active: { label: "Active", tone: "green", idle: "" },
+  active: { label: "In range", tone: "sage", idle: "" },
   parked: { label: "Parked for close", tone: "amber", idle: "Parked in idle tokens until the Monday open settles." },
-  exited: { label: "Danger exit", tone: "coral", idle: "Withdrawn on a danger signal, now in its cooldown." },
+  exited: { label: "Danger exit", tone: "rose", idle: "Withdrawn on a danger signal; cooldown guards against thin\u00a0liquidity." },
   idle: { label: "Idle", tone: "neutral", idle: "No position open. Run check to evaluate an entry." },
   blocked: { label: "Entry blocked", tone: "hollow", idle: "Entry blocked by policy on the last check." },
+  unchecked: { label: "Not checked yet", tone: "neutral", idle: "Run check to read this pool from mainnet." },
 };
 
-const inRangeOf = (p: Position) =>
-  p.lowerPrice !== null && p.upperPrice !== null && p.currentPrice !== null &&
-  p.currentPrice >= p.lowerPrice && p.currentPrice <= p.upperPrice;
+/** In range, out of range, or no spot mark to judge by: a missing price is never counted as either. */
+type RangeState = "in" | "out" | "unpriced" | "none";
 
-/** Exits, blocked entries and active ranges the price has left: what an operator should look at first. */
-const needsAttention = (p: Position) =>
-  p.status === "exited" || p.status === "blocked" || (p.status === "active" && !inRangeOf(p));
+function rangeState(p: Position): RangeState {
+  if (p.status !== "active" || p.lowerPrice === null || p.upperPrice === null) return "none";
+  if (p.currentPrice === null) return "unpriced";
+  return p.currentPrice >= p.lowerPrice && p.currentPrice <= p.upperPrice ? "in" : "out";
+}
+
+/**
+ * What an operator should look at first, most urgent first: danger exits, then active ranges the price has left or
+ * that have no spot mark to judge by, then blocked entries. Everything else ranks 3 and stays out of Attention.
+ */
+function attentionRank(p: Position) {
+  if (p.status === "exited") return 0;
+  const state = rangeState(p);
+  if (state === "out" || state === "unpriced") return 1;
+  if (p.status === "blocked") return 2;
+  return 3;
+}
+
+const needsAttention = (p: Position) => attentionRank(p) < 3;
 
 type Filter = "all" | "crypto" | "stocks" | "attention";
 
-const filters: { value: Filter; label: string; match: (p: Position) => boolean }[] = [
+const filters: { value: Filter; label: string; short?: string; match: (p: Position) => boolean }[] = [
   { value: "all", label: "All", match: () => true },
   { value: "crypto", label: "Crypto", match: (p) => p.assetClass === "crypto" },
-  { value: "stocks", label: "Tokenized stocks", match: (p) => p.assetClass === "tokenized_stock" },
+  { value: "stocks", label: "Tokenized stocks", short: "Stocks", match: (p) => p.assetClass === "tokenized_stock" },
   { value: "attention", label: "Attention", match: needsAttention },
 ];
 
@@ -57,285 +74,413 @@ function idleText(p: Position, session: Session) {
   return statusMeta[p.status].idle;
 }
 
-export function PositionsView({ positions, session, onOpenReceipts, onOpenScorecard }: {
+export function PositionsView({ positions, updatedAt, session, etTime, running, onRunCheck, onOpenReceipts, onOpenScorecard }: {
   positions: Position[];
+  /** When the last mainnet check wrote runtime state (ISO), or null before the first. */
+  updatedAt: string | null;
   session: Session;
+  etTime: string;
+  running: boolean;
+  onRunCheck: () => void;
   onOpenReceipts: (poolAddress: string) => void;
-  onOpenScorecard: () => void;
+  onOpenScorecard: (poolAddress: string) => void;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
+  // Bumped by "show": focus moves only after the heading has re-rendered with its new name.
+  const [focusList, setFocusList] = useState(0);
+  const listHeading = useRef<HTMLHeadingElement>(null);
   const match = filters.find((f) => f.value === filter)!.match;
-  // Exceptions first, then the tracked order: the two exits sit at the top, not at rows 8 and 9.
-  const shown = positions.filter(match).sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)));
-  const runtime = positions.filter((p) => p.source === "runtime").length;
+  // Exceptions first, most urgent first, then the tracked order: danger exits sit at the top, not at rows 8 and 9.
+  const shown = positions.filter(match).sort((a, b) => attentionRank(a) - attentionRank(b));
+  useEffect(() => {
+    if (!focusList) return;
+    listHeading.current?.focus({ preventScroll: true });
+    listHeading.current?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [focusList]);
+
+  function showAttention() {
+    setFilter("attention");
+    setFocusList((n) => n + 1);
+  }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-end justify-between gap-4">
+    <div className="flex flex-col gap-6 sm:gap-7">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="m-0 text-[24px] leading-[1.2] font-[480] tracking-[0.01em] text-ink">Positions</h1>
+          <h1 id="heading-positions" tabIndex={-1} className="m-0 scroll-mt-28 font-display text-[34px] leading-[1.05] font-semibold tracking-[-0.015em] text-ink outline-none sm:text-[38px]">
+            Positions
+          </h1>
           <p className="num m-0 text-[15px] text-ink-soft">
-            {positions.length} pools ·{" "}
-            {runtime === positions.length ? "as of the last live check"
-              : runtime ? `${runtime} from the last live check, ${positions.length - runtime} from the replay`
-              : "from the replay snapshot"}
+            Solana mainnet
           </p>
         </div>
         <ComparePoolsDialog />
       </div>
 
-      <Ledger
-        positions={positions}
-        session={session}
-        onShowAttention={() => setFilter("attention")}
-        onOpenScorecard={onOpenScorecard}
-      />
+      {positions.some((p) => p.ts !== null)
+        ? <Ledger positions={positions} updatedAt={updatedAt} session={session} etTime={etTime} onShowAttention={showAttention} />
+        : <FirstCheck count={positions.length} running={running} onRunCheck={onRunCheck} />}
 
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter pools">
-          {filters.map((f, index) => (
-            <button
-              key={f.value}
-              type="button"
-              aria-pressed={filter === f.value}
-              className={chipClass(filter === f.value)}
-              onClick={() => setFilter(f.value)}
-              data-primary-filter={index === 0 ? "" : undefined}
-            >
-              {f.value === "attention" && <i aria-hidden className="size-[7px] rounded-full bg-coral" />}
-              {f.label}
-              <span className="num opacity-80">{positions.filter(f.match).length}</span>
-            </button>
-          ))}
+      <FleuronDivider className="mx-auto w-full max-w-[560px]" />
+
+      <section aria-labelledby="positions-list" className="flex flex-col gap-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          <h2 id="positions-list" ref={listHeading} tabIndex={-1} className="m-0 scroll-mt-28 font-display text-[24px] leading-[1.18] font-semibold tracking-[-0.01em] text-ink outline-none">
+            {filter === "attention" ? "Needs attention" : filter === "all" ? "Every pool" : filters.find((f) => f.value === filter)!.label}
+          </h2>
+          <Segmented
+            label="Filter pools"
+            primary
+            value={filter}
+            onChange={setFilter}
+            options={filters.map((f) => {
+              const count = positions.filter(f.match).length;
+              return {
+                value: f.value,
+                aria: `${f.label}, ${count}`,
+                label: (
+                  <>
+                    {f.value === "attention" && count > 0 && <i aria-hidden className="size-[6px] rounded-full bg-coral" />}
+                    {f.short ? <><span className="sm:hidden">{f.short}</span><span className="max-sm:hidden">{f.label}</span></> : f.label}
+                    <span className="num font-normal opacity-80">{count}</span>
+                  </>
+                ),
+              };
+            })}
+          />
         </div>
 
-        <ul className="m-0 flex list-none flex-col rounded-[12px] bg-panel p-1 shadow-[inset_0_0_0_1px_var(--color-line)]">
+        <ul className="m-0 flex list-none flex-col overflow-hidden rounded-[6px] border border-line-strong bg-raised p-0">
           {shown.map((p, index) => (
             <li key={p.address} className={clsx(index > 0 && "border-t border-line")}>
-              <PositionRow position={p} idle={idleText(p, session)} onOpenReceipts={onOpenReceipts} />
+              <PositionRow
+                position={p}
+                idle={idleText(p, session)}
+                onOpenReceipts={onOpenReceipts}
+                onOpenScorecard={onOpenScorecard}
+              />
             </li>
           ))}
           {shown.length === 0 && (
-            <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-5 text-[15px] text-ink-soft">
+            <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-[15px] text-ink-soft">
               {filter === "attention" ? "Nothing needs attention. Every active range holds its price." : "No pools in this group."}
-              <button type="button" className={chipClass(false)} onClick={() => setFilter("all")}>Show all pools</button>
+              <ArrowAction onClick={() => setFilter("all")}>Show all pools</ArrowAction>
             </li>
           )}
         </ul>
-      </div>
+        <Disclosure summary="How to read a range">
+          <dl className="m-0 grid max-w-[76ch] grid-cols-1 gap-x-8 gap-y-2 text-[14px] leading-[1.5] text-ink-soft sm:grid-cols-[auto_1fr]">
+            <dt className="font-semibold text-ink">Range band</dt>
+            <dd className="m-0">The sage band is the price range the position holds; the copper diamond is the current price.</dd>
+            <dt className="font-semibold text-ink">Half-width (±%)</dt>
+            <dd className="m-0">How far each edge of the range sits from its centre price. Wider ranges rebalance less and earn less per dollar.</dd>
+            <dt className="font-semibold text-ink">Bins</dt>
+            <dd className="m-0">Meteora splits prices into small fixed steps called bins; the numbers are the first and last step the liquidity covers.</dd>
+          </dl>
+        </Disclosure>
+      </section>
     </div>
   );
 }
 
-/** Four answers in two seconds: capital at work, range health, market session, and the replay edge. */
-function Ledger({ positions, session, onShowAttention, onOpenScorecard }: {
+/** What the engine is doing to stock ranges in this session (see `stockRule` in the engine). */
+const stockRuleSummary: Record<Session, string> = {
+  regular: "Regular-session ranges",
+  pre: "Off-hours widening active",
+  post: "Off-hours widening active",
+  closed_overnight: "Off-hours widening active",
+  closed_weekend: "Weekend gap park active",
+  closed_holiday: "Holiday gap park active",
+};
+
+/** Before any mainnet check there is nothing to total: the plate asks for the first check instead. */
+function FirstCheck({ count, running, onRunCheck }: { count: number; running: boolean; onRunCheck: () => void }) {
+  return (
+    <section aria-labelledby="first-check" className="plate-framed mt-3 px-1.5 py-1.5">
+      <ArchCrest />
+      <div className="relative flex flex-col items-start gap-3 px-3.5 pt-6 pb-5 sm:px-7 sm:pt-7 sm:pb-6">
+        <FigureLabel>Mainnet coverage · 0 / {count}</FigureLabel>
+        <h2 id="first-check" className="m-0 font-display text-[26px] leading-[1.15] font-semibold tracking-[-0.01em] text-ink sm:text-[28px]">
+          No pool has been checked yet
+        </h2>
+        <p className="m-0 max-w-[60ch] text-[15px] leading-[1.55] text-ink-soft">
+          A live check reads every tracked pool from Solana mainnet, decides each range, and writes a receipt with the
+          evidence and the unsigned transactions behind it.
+        </p>
+        <button
+          type="button"
+          className={clsx(buttonClass.secondary, "mt-1")}
+          onClick={onRunCheck}
+          disabled={running}
+          aria-busy={running || undefined}
+          data-pending={running || undefined}
+        >
+          {running ? "Checking…" : "Run live check"}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Three answers in two seconds, weighted: capital at work leads (with the one triage action), then the tokenized
+ * equities under the session rule, then how much of the mainnet set the last check covered. The session itself lives
+ * once, in the masthead; below the width where the masthead shows it, the equities cell carries it instead.
+ */
+function Ledger({ positions, updatedAt, session, etTime, onShowAttention }: {
   positions: Position[];
+  updatedAt: string | null;
   session: Session;
+  etTime: string;
   onShowAttention: () => void;
-  onOpenScorecard: () => void;
 }) {
   const active = positions.filter((p) => p.status === "active");
   const deployed = active.reduce((sum, p) => sum + (p.deployedUsd ?? 0), 0);
-  const inRange = active.filter(inRangeOf).length;
+  const states = active.map(rangeState);
+  const inRange = states.filter((s) => s === "in").length;
+  const unpriced = states.filter((s) => s === "unpriced").length;
+  // The denominator is every active range that has both bounds and a spot mark: only those can be in or out.
+  const eligible = states.filter((s) => s === "in" || s === "out").length;
   const attention = positions.filter(needsAttention);
   const exits = attention.filter((p) => p.status === "exited").length;
   const stocks = positions.filter((p) => p.assetClass === "tokenized_stock");
   const stocksActive = stocks.filter((p) => p.status === "active").length;
   const stocksParked = stocks.filter((p) => p.status === "parked").length;
-  const edge = positions.reduce((sum, p) => sum + p.replayStats.agentPnlUsd - p.replayStats.holdPnlUsd, 0);
+  const checked = positions.filter((p) => p.ts !== null).length;
   const sessionInfo = sessionMeta[session];
-  // Inline text with an inline arrow, so a wrap never strands the arrow; the ::after pad gives a 44px touch target.
-  const quietBase = "relative cursor-pointer rounded-[4px] text-left text-[13px] transition-colors duration-300 ease-calm after:absolute after:-inset-x-1 after:-inset-y-3 after:content-['']";
-  const quietLink = `${quietBase} text-link hover:text-lilac`;
 
   return (
-    <section aria-label="Portfolio summary" className="grid grid-cols-2 gap-px overflow-hidden rounded-[12px] bg-line p-px lg:grid-cols-4">
-      <Cell
-        label="Capital deployed"
-        value={usd(deployed, { whole: true })}
-        sub={<span className="num">in {active.length} of {positions.length} pools, at entry</span>}
-      />
-      <Cell
-        label="In range"
-        value={<>{inRange}<span className="text-ink-soft"> / {active.length}</span></>}
-        sub={attention.length ? (
-          <button type="button" className={clsx(quietBase, "text-coral hover:text-ink")} onClick={onShowAttention}>
-            {exits === attention.length
-              ? `${exits} danger exit${exits === 1 ? "" : "s"} · show`
-              : `${attention.length} need${attention.length === 1 ? "s" : ""} attention${exits ? ` · ${exits} danger exit${exits === 1 ? "" : "s"}` : ""}`}
-            <ArrowRight aria-hidden className="ml-1 inline size-3.5 align-[-2px]" />
-          </button>
-        ) : "Nothing needs attention"}
-      />
-      <Cell
-        label="NYSE session"
-        value={
-          <span className="flex items-center gap-2">
-            <i aria-hidden className={clsx("size-2 shrink-0 rounded-full", toneDot[sessionInfo.tone])} />
-            <span className="truncate">{sessionInfo.short}</span>
-          </span>
-        }
-        sub={<span className="num">{stocksActive} of {stocks.length} stock pools active{stocksParked ? ` · ${stocksParked} parked` : ""}</span>}
-      />
-      <Cell
-        label="Edge vs 50/50 hold"
-        value={<span className={edge >= 0 ? "text-green" : "text-coral"}>{usd(edge, { signed: true })}</span>}
-        sub={
-          <button type="button" className={quietLink} onClick={onOpenScorecard}>
-            {positions.length}-pool replay · Scorecard
-            <ArrowRight aria-hidden className="ml-1 inline size-3.5 align-[-2px]" />
-          </button>
-        }
-      />
+    <section aria-label="Portfolio summary" className="plate-framed mt-3 px-1.5 py-1.5">
+      <ArchCrest />
+      <div className="relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr]">
+        <div className="flex min-w-0 flex-col gap-2 border-b border-line px-3.5 pt-5 pb-4 sm:col-span-2 sm:px-7 sm:pt-6 sm:pb-5 lg:col-span-1 lg:border-r lg:border-b-0">
+          <FigureLabel>Capital deployed</FigureLabel>
+          <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
+            <span className="num font-serif text-[34px] leading-[1.05] font-medium tracking-[-0.015em] text-ink sm:text-[36px]">
+              {usd(deployed, { whole: true })}
+            </span>
+            <span className="num text-[14.5px] text-ink-soft">
+              {eligible === 0 ? "no priced active range" : (
+                <>
+                  <span className="font-semibold text-ink">{inRange} / {eligible}</span> priced active in range ·{" "}
+                  {Math.round((100 * inRange) / eligible)}%
+                </>
+              )}
+            </span>
+          </div>
+          <div className="flex flex-col text-[13.5px] leading-[1.4] text-ink-soft">
+            {unpriced > 0 && <span className="font-semibold text-amber">Unpriced ({unpriced}) · no spot mark yet</span>}
+            {attention.length ? (
+              <ArrowAction tone="rose" onClick={onShowAttention} className="mt-1 w-fit rounded-[6px] border border-[#e2bdb3] bg-rose-wash px-3.5 text-[15px]">
+                {exits === attention.length
+                  ? `${exits} danger exit${exits === 1 ? "" : "s"} · show`
+                  : `${attention.length} need${attention.length === 1 ? "s" : ""} attention · show`}
+              </ArrowAction>
+            ) : <span className="py-3">Nothing needs attention</span>}
+          </div>
+        </div>
+        <Cell
+          label="Tokenized equities"
+          className="border-b border-line sm:border-r sm:border-b-0"
+          value={
+            <>
+              {stocksActive} <span className="text-ink-soft">of {stocks.length}</span>
+              <span className="block font-sans text-[14px] font-semibold tracking-normal text-ink-soft">stock pools active</span>
+            </>
+          }
+          sub={
+            <span className="num flex flex-col">
+              <span className="inline-flex items-center gap-2">
+                <i aria-hidden className={clsx("size-[6px] shrink-0 rounded-full", toneDot[sessionInfo.tone])} />
+                {stockRuleSummary[session]}{stocksParked ? ` · ${stocksParked} parked` : ""}
+              </span>
+              <span className="xl:hidden">{sessionInfo.short} · {etTime.replace(/ E[SD]T$/, " ET")}</span>
+            </span>
+          }
+        />
+        <Cell
+          label="Mainnet coverage"
+          value={<>{checked} <span className="text-ink-soft">/ {positions.length}</span></>}
+          sub={
+            <span className="num flex flex-col">
+              <span>live pools checked</span>
+              {updatedAt && <span>Last check {utc(Date.parse(updatedAt) / 1000)}</span>}
+            </span>
+          }
+        />
+      </div>
     </section>
   );
 }
 
-const toneDot: Record<Tone, string> = {
-  green: "bg-green", lilac: "bg-lilac", amber: "bg-amber", coral: "bg-coral", neutral: "bg-ink-soft", hollow: "bg-ink-soft",
-};
-
-function Cell({ label, value, sub }: { label: string; value: React.ReactNode; sub: React.ReactNode }) {
+function Cell({ label, value, sub, className }: { label: string; value: ReactNode; sub: ReactNode; className?: string }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 bg-panel px-4 py-3.5 sm:px-5 sm:py-4">
+    <div className={clsx("flex min-w-0 flex-col gap-1.5 px-3.5 py-4 sm:px-6 sm:pt-6 sm:pb-5", className)}>
       <FigureLabel>{label}</FigureLabel>
-      <div className="num text-[19px] leading-[1.3] tracking-[0.01em] text-ink sm:text-[23px]">{value}</div>
-      <div className="text-[13px] leading-[1.4] text-ink-soft">{sub}</div>
+      <div className="num font-serif text-[23px] leading-[1.15] font-medium tracking-[-0.01em] text-ink sm:text-[28px]">{value}</div>
+      <div className="text-[13.5px] leading-[1.4] text-ink-soft">{sub}</div>
     </div>
   );
 }
 
-function PositionRow({ position: p, idle, onOpenReceipts }: { position: Position; idle: string; onOpenReceipts: (pool: string) => void }) {
+function PositionRow({ position: p, idle, onOpenReceipts, onOpenScorecard }: {
+  position: Position;
+  idle: string;
+  onOpenReceipts: (pool: string) => void;
+  onOpenScorecard: (pool: string) => void;
+}) {
   const meta = statusMeta[p.status];
   const quote = p.tokenY.symbol;
   const stock = p.assetClass === "tokenized_stock";
-  const outOfRange = p.status === "active" && !inRangeOf(p);
+  const state = rangeState(p);
+  const flagged = needsAttention(p);
+  const status = state === "out" ? { label: "Out of range", tone: "amber" as Tone }
+    : state === "unpriced" ? { label: "Unpriced", tone: "neutral" as Tone }
+    : meta;
+
   return (
-    <div className="grid grid-cols-1 gap-3 rounded-[8px] px-3 py-3 transition-colors duration-150 hover:bg-line/40 sm:px-4 lg:grid-cols-[minmax(220px,1.05fr)_minmax(240px,1.35fr)_minmax(210px,1fr)_auto] lg:items-center lg:gap-6">
+    <div
+      className={clsx(
+        "grid grid-cols-1 gap-3 px-4 py-4 transition-colors duration-150 sm:px-5 lg:grid-cols-[minmax(210px,1fr)_minmax(250px,1.35fr)_minmax(200px,0.95fr)_104px] lg:items-center lg:gap-7",
+        flagged ? "bg-rose-wash/45" : "hover:bg-wash",
+      )}
+    >
       {/* Identity */}
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 lg:justify-start">
-          <span className="truncate text-[16px] font-[480] text-ink">{p.name}</span>
-          <StatusDot tone={outOfRange ? "amber" : meta.tone}>{outOfRange ? "Out of range" : meta.label}</StatusDot>
+          <span className="font-display text-[21px] leading-[1.15] font-semibold text-ink">{p.name}</span>
+          <StatusDot tone={status.tone} colored={status.tone !== "neutral" && status.tone !== "hollow"}>{status.label}</StatusDot>
         </div>
-        <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-[13px] text-ink-soft">
-          <span className={clsx(p.liquidityEventsSupported && "text-lilac")}>
-            {p.liquidityEventsSupported ? "DLMM Pro · live events" : "Classic pool"}
-          </span>
+        <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-[13.5px] text-ink-soft">
+          <span>{p.liquidityEventsSupported ? "DLMM Pro · live events" : "Classic pool"}</span>
           <span aria-hidden className="text-muted">·</span>
           <span>{kindLabel(p)}</span>
-          {p.complianceMode === "sim_replay_only" && (
-            <span className="inline-flex items-center gap-1 text-amber" title="Tokenized-stock live execution is off in owner policy.">
+          {p.complianceMode === "paused" && (
+            <span className="inline-flex items-center gap-1 text-amber" title="Tokenized-stock transaction proposals are off in Policy.">
               <span aria-hidden className="text-muted">·</span>
               <Lock aria-hidden className="size-3" />
-              Sim only
+              Stock proposals paused
             </span>
           )}
         </p>
       </div>
 
-      {/* Range strip */}
-      <RangeStrip position={p} idleText={idle} />
-
-      {/* Figures */}
-      <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[14px] lg:grid-cols-1 lg:gap-y-1">
-        <Figure label="Price">
-          {p.currentPrice === null ? "—" : (
-            <>
-              {price(p.currentPrice)} <span className="text-muted">{quote}</span>
-              {quote !== "USDC" && p.usdClose !== null && <span className="text-muted"> · {usd(p.usdClose)}</span>}
-            </>
+      {/* Range caliper, or the plain reason there is none */}
+      {state === "none" ? (
+        <div className="flex flex-col gap-2">
+          <p className="m-0 max-w-[52ch] text-[14px] leading-[1.45] text-ink">{idle || "No range held."}</p>
+          {p.status === "exited" && (
+            <div className="flex flex-wrap gap-4">
+              <ArrowAction onClick={() => onOpenReceipts(p.address)} label={`Receipts for ${p.name}`}>Receipts</ArrowAction>
+              <ArrowAction onClick={() => onOpenScorecard(p.address)} label={`Scorecard for ${p.name}`}>Scorecard</ArrowAction>
+            </div>
           )}
-        </Figure>
-        {p.halfWidthPct !== null && <Figure label="Range">±{p.halfWidthPct.toFixed(1)}%</Figure>}
-        {stock && (
-          <Figure label={`vs ${p.equityTicker ?? "NYSE"} close`}>
-            {p.stockSpreadPct === null ? "—" : (
-              <>
-                {pct(p.stockSpreadPct, { signed: true })}
-                {p.lastRegularCloseUsd !== null && <span className="text-muted"> · {usd(p.lastRegularCloseUsd)}</span>}
-              </>
+        </div>
+      ) : (
+        <CaliperRail position={p} />
+      )}
+
+      {/* Figures; an unchecked pool has none yet, so it says so once instead of a column of dashes. */}
+      <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[14px] lg:grid-cols-1 lg:gap-y-1">
+        {p.ts === null ? (
+          <Figure label="Data as of"><span className="text-ink-soft">Not checked yet</span></Figure>
+        ) : (
+          <>
+            <Figure label="Price">
+              {p.currentPrice === null ? <span className="text-ink-soft">Unpriced</span> : (
+                <>
+                  {price(p.currentPrice)} <span className="text-muted">{quote}</span>
+                  {quote !== "USDC" && p.usdClose !== null && <span className="text-muted"> · {usd(p.usdClose)}</span>}
+                </>
+              )}
+            </Figure>
+            {p.halfWidthPct !== null && <Figure label="Half-width">±{p.halfWidthPct.toFixed(1)}%</Figure>}
+            {stock && (
+              <Figure label={`vs ${p.equityTicker ?? "NYSE"} close`}>
+                {p.stockSpreadPct === null ? <span className="text-ink-soft">No reference</span> : (
+                  <>
+                    {pct(p.stockSpreadPct, { signed: true })}
+                    {p.lastRegularCloseUsd !== null && <span className="text-muted"> · {usd(p.lastRegularCloseUsd)}</span>}
+                  </>
+                )}
+              </Figure>
             )}
-          </Figure>
+            <Figure label="Data as of"><span className="text-ink-soft">{utc(p.ts)}</span></Figure>
+          </>
         )}
-        <Figure label={p.source === "runtime" ? "Live check" : "Replay bar"}>
-          <span className="text-ink-soft">{utc(p.ts)}</span>
-        </Figure>
       </dl>
 
-      <button
-        type="button"
-        onClick={() => onOpenReceipts(p.address)}
-        className="inline-flex h-11 cursor-pointer items-center gap-1.5 justify-self-start rounded-[8px] px-3 text-[14px] font-[420] text-link transition-colors duration-200 ease-calm hover:bg-glass hover:text-lilac max-lg:-ml-3 sm:h-9 lg:justify-self-end"
-        aria-label={`Receipts for ${p.name}`}
-      >
-        Receipts
-        <ArrowRight aria-hidden className="size-4" />
-      </button>
+      {p.status !== "exited" ? (
+        <ArrowAction onClick={() => onOpenReceipts(p.address)} label={`Receipts for ${p.name}`} className="justify-self-start lg:justify-self-end">
+          Receipts
+        </ArrowAction>
+      ) : <span className="max-lg:hidden" />}
     </div>
   );
 }
 
-function Figure({ label, children }: { label: string; children: React.ReactNode }) {
+function Figure({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-baseline lg:justify-between lg:gap-3">
-      <dt className="text-[12.5px] text-muted">{label}</dt>
+      <dt className="text-[13px] text-muted">{label}</dt>
       <dd className="num m-0 break-words text-ink lg:text-right">{children}</dd>
     </div>
   );
 }
 
-/** Price-in-range strip: the held band of [lowerPrice, upperPrice] on a track scaled around it, and the active price. */
-function RangeStrip({ position: p, idleText }: { position: Position; idleText: string }) {
-  const { lowerPrice: lo, upperPrice: hi, currentPrice: now } = p;
-  if (lo === null || hi === null || now === null || p.status !== "active") {
-    return (
-      <div className="flex flex-col gap-1.5">
-        <div aria-hidden className="mt-1 h-1.5 rounded-full border border-dashed border-line-strong" />
-        <p className="m-0 text-[13.5px] leading-[1.4] text-ink-soft">{idleText || "No range held."}</p>
-      </div>
-    );
-  }
-  const min = Math.min(lo, now);
-  const max = Math.max(hi, now);
-  const pad = (max - min) * 0.18 || max * 0.05;
+/**
+ * Engraved caliper: the held band [lowerPrice, upperPrice] as a sage corridor between sage tick caps on a brass rail,
+ * and a copper diamond needle at the spot price. The rail is scaled around the band so the needle always lands on it.
+ */
+function CaliperRail({ position: p }: { position: Position }) {
+  const lo = p.lowerPrice!;
+  const hi = p.upperPrice!;
+  const now = p.currentPrice;
+  const min = Math.min(lo, now ?? lo);
+  const max = Math.max(hi, now ?? hi);
+  const pad = (max - min) * 0.2 || max * 0.05;
   const start = min - pad;
   const span = max + pad - start;
   const at = (value: number) => `${(100 * (value - start)) / span}%`;
-  const inRange = now >= lo && now <= hi;
-  const nearLower = now - lo <= hi - now;
+  const inRange = now !== null && now >= lo && now <= hi;
+  const nearLower = now !== null && now - lo <= hi - now;
   const distance = p.distanceToEdgePct;
   const quote = p.tokenY.symbol;
 
   return (
     <div className="flex flex-col gap-1.5">
       <div
-        className="relative h-5"
+        className="relative h-[26px]"
         role="img"
-        aria-label={`Range ${price(lo)} to ${price(hi)} ${quote}; price ${price(now)} is ${inRange ? "inside" : "outside"} the range.`}
+        aria-label={`Range ${price(lo)} to ${price(hi)} ${quote}; ${now === null ? "no spot price yet" : `price ${price(now)} is ${inRange ? "inside" : "outside"} the range`}.`}
       >
-        <div className="absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-line-strong/50" />
+        {/* #8c7248 rail on ivory: 4.2:1. */}
+        <div className="absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-track" />
         <div
-          className="absolute top-1/2 h-2 -translate-y-1/2 rounded-[3px] bg-lilac/45 shadow-[inset_0_0_0_1px_rgba(205,221,255,0.55)]"
+          className="absolute top-1/2 h-2 -translate-y-1/2 rounded-[4px] border border-sage-edge bg-sage-fill"
           style={{ left: at(lo), width: `calc(${at(hi)} - ${at(lo)})` }}
         />
-        <div
-          className={clsx("absolute top-0 h-5 w-[2px] -translate-x-1/2 rounded-full", inRange ? "bg-ink" : "bg-amber")}
-          style={{ left: at(now) }}
-        />
+        <div className="absolute top-[4px] h-[18px] w-[1.5px] -translate-x-1/2 bg-green" style={{ left: at(lo) }} />
+        <div className="absolute top-[4px] h-[18px] w-[1.5px] -translate-x-1/2 bg-green" style={{ left: at(hi) }} />
+        {now !== null && (
+          <div
+            className="absolute top-1/2 size-[11px] -translate-x-1/2 -translate-y-1/2 rotate-45 border-[1.5px] border-raised bg-accent"
+            style={{ left: at(now) }}
+          />
+        )}
       </div>
       <div className="num flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[13px]">
-        <span className="text-ink-soft">
-          {price(lo)} – {price(hi)} <span className="text-muted">{quote}</span>
+        <span className="font-mono text-[12.5px] text-ink-soft">
+          {price(lo)} to {price(hi)} <span className="text-muted">{quote}</span>
         </span>
-        <span className={clsx(inRange ? "text-ink-soft" : "text-amber")}>
-          {distance === null ? null : inRange
-            ? `${pct(distance)} to ${nearLower ? "lower" : "upper"} edge`
-            : `${pct(Math.abs(distance))} ${now < lo ? "below" : "above"} range`}
+        <span className={clsx("font-semibold", now === null ? "text-ink-soft" : inRange ? "text-green" : "text-amber")}>
+          {now === null ? "Unpriced" : distance === null ? null : inRange
+            ? `${pct(distance, { digits: 1 })} headroom to ${nearLower ? "lower" : "upper"}`
+            : `${pct(Math.abs(distance), { digits: 1 })} ${now < lo ? "below" : "above"} range`}
         </span>
       </div>
       {p.lowerBinId !== null && p.upperBinId !== null && (
-        <span className="num text-[12.5px] text-muted">Bins {binSpan(p.lowerBinId, p.upperBinId)}</span>
+        <span className="num font-mono text-[12px] text-muted">Bins {binSpan(p.lowerBinId, p.upperBinId)}</span>
       )}
     </div>
   );

@@ -12,13 +12,18 @@ export const dynamic = "force-dynamic";
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
 export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  // `?tab=positions|receipts|scorecard` and, for Receipts, `?pool=<address>` deep-link straight to a view.
+  // `?tab=positions|receipts|scorecard` deep-links to a view; `?pool=<address>` filters Receipts or picks the
+  // Scorecard chart; `?receipt=<id>` opens that receipt's evidence.
   const params = await searchParams;
   const view = parseView(first(params.tab));
   const poolParam = first(params.pool);
-  const pool = view === "receipts" && TRACKED_POOLS.some((p) => p.address === poolParam) ? poolParam! : null;
+  const pool = view !== "positions" && TRACKED_POOLS.some((p) => p.address === poolParam) ? poolParam! : null;
+  const receiptParam = first(params.receipt);
+  const receipt = view === "receipts" && receiptParam && /^[\w:.-]{1,200}$/.test(receiptParam) ? receiptParam : null;
+  const source = first(params.source);
+  const receiptSource = source === "runtime" || source === "replay" ? source : undefined;
   const receiptsQuery = new URLSearchParams({ limit: "50" });
-  if (pool) receiptsQuery.set("pool", pool);
+  if (pool && view === "receipts") receiptsQuery.set("pool", pool);
 
   const [overview, positions, receipts, scorecard] = await Promise.all([
     getOverview(),
@@ -35,6 +40,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
       policy={runtimeStore.readPolicy()}
       initialView={view}
       initialPool={pool}
+      initialReceipt={receipt}
+      initialReceiptSource={receiptSource}
     />
   );
 }

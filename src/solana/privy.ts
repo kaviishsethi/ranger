@@ -31,7 +31,7 @@ export function buildPrivySolanaPolicy(owner: PublicKey): PolicyCreateParams {
   const tokenPrograms = { ...tokenProgram, value: [...tokenProgram.value] };
   return {
     version: "1.0",
-    name: "Stillwatch Meteora and Jupiter signer",
+    name: "Ranger Meteora and Jupiter signer",
     chain_type: "solana",
     rules: [
       {
@@ -108,11 +108,11 @@ export function isPrivySignerConfigured() {
 }
 
 export function getProposalOwner() {
-  const { ownerPubkey } = readSignerConfig();
+  const ownerPubkey = process.env.SOLANA_OWNER_PUBKEY?.trim() || readSignerConfig().ownerPubkey;
   return ownerPubkey ? new PublicKey(ownerPubkey) : undefined;
 }
 
-export async function signSolanaTxWithPrivy(walletId: string, base64Tx: string, poolAddress: string, policy: PolicyConfig) {
+export async function signSolanaTxWithPrivy(walletId: string | undefined, base64Tx: string, poolAddress: string, policy: PolicyConfig) {
   const pool = getPoolByAddress(poolAddress);
   if (!pool) throw new Error("Privy signing requires a tracked pool");
   const eligibility = validateLiveEligibility(pool, "live", policy);
@@ -154,17 +154,21 @@ export async function signSolanaTxWithPrivy(walletId: string, base64Tx: string, 
         (opcode === 18 && target?.pubkey.equals(NATIVE_MINT) && instruction.data.subarray(1).equals(owner.toBuffer()))
       )) continue;
     }
-    throw new Error("Transaction contains an instruction outside the Stillwatch signer policy");
+    throw new Error("Transaction contains an instruction outside the Ranger signer policy");
   }
 
   const client = new PrivyClient({ appId, appSecret });
-  const wallet = await client.wallets().get(walletId);
-  if (wallet.chain_type !== "solana" || wallet.address !== ownerPubkey ||
-      !wallet.additional_signers.some((signer) => signer.signer_id === signerId && signer.override_policy_ids?.includes(policyId))) {
-    throw new Error("The owner has not attached the Stillwatch policy to this wallet signer");
+  const hasPolicySigner = (wallet: Awaited<ReturnType<ReturnType<typeof client.wallets>["get"]>>) =>
+    wallet.chain_type === "solana" && wallet.address === ownerPubkey &&
+    wallet.additional_signers.some((signer) => signer.signer_id === signerId && signer.override_policy_ids?.includes(policyId));
+  const wallet = walletId
+    ? await client.wallets().get(walletId)
+    : (await client.wallets().list({ chain_type: "solana", address: ownerPubkey })).data.find(hasPolicySigner);
+  if (!wallet || !hasPolicySigner(wallet)) {
+    throw new Error("The owner has not attached the Ranger policy to this wallet signer");
   }
   const key = privateKey.replace(/-----BEGIN [A-Z0-9 ]+-----|-----END [A-Z0-9 ]+-----|\\n|\s+/g, "");
-  const signed = await client.wallets().solana().signTransaction(walletId, {
+  const signed = await client.wallets().solana().signTransaction(wallet.id, {
     transaction: base64Tx,
     authorization_context: { authorization_private_keys: [key] },
   });

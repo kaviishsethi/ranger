@@ -8,7 +8,7 @@ import { fetchParsedTransaction, unsignedPayload } from "./rpc";
 
 const memoProgram = new PublicKey(SPL_MEMO_PROGRAM_ID);
 const actionKinds = new Set<string>([
-  "open", "hold", "recenter", "widen_pre_close", "park_weekend", "reenter_open", "exit_danger", "skip_policy", "close",
+  "open", "hold", "recenter", "widen_pre_close", "park_weekend", "park_session", "reenter_open", "exit_danger", "skip_policy", "close",
 ]);
 const rangeActions = new Set(["open", "recenter", "widen_pre_close", "reenter_open"]);
 const maxMemoBytes = 200;

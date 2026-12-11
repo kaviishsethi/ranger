@@ -80,7 +80,7 @@ function evaluateScreen(data: PoolFrames, policy: PolicyConfig, sources: PoolSou
   const score = Math.max(0, Math.round(Object.values(components).reduce((a, b) => a + b, 0) -
     (stale ? 15 : 0) - (outflow ? 15 : 0) - (regimeShift ? 10 : 0) -
     (flags.includes("stock_spread_high") ? 10 : 0) - (flags.includes("known_dead") ? 40 : 0)));
-  const tier = flags.includes("known_dead") || outflow || score < 45 ? "avoid"
+  const tier: "avoid" | "recommended" | "watchlist" = flags.includes("known_dead") || outflow || score < 45 ? "avoid"
     : score >= 75 && frames.length >= 720 && !stalePrints && configVerified && exitCapacityUsd >= policy.maxCapitalPerPoolUsd &&
       (feeToLvrRatio ?? 0) >= 1 && !flags.includes("regime_shift") && !flags.includes("stock_spread_high") &&
       !flags.includes("stock_spread_unmeasured") ? "recommended" : "watchlist";
@@ -89,7 +89,7 @@ function evaluateScreen(data: PoolFrames, policy: PolicyConfig, sources: PoolSou
 
   return {
     poolAddress: data.pool.address, poolName: data.pool.name, dex: data.pool.dex, assetClass: data.pool.assetClass,
-    ...regime, ageDays, tvlUsd, medianDailyVolumeUsd, liquidityEventsSupported, score,
+    ...regime, ageDays, tvlUsd, lpFeeRate: latest?.fees.lpFeeRate ?? null, medianDailyVolumeUsd, liquidityEventsSupported, score,
     scoreComponents: Object.fromEntries(Object.entries(components).map(([key, value]) => [key, Math.round(value * 100) / 100])),
     tier, flags, recommendedCapitalUsd, sources,
   };

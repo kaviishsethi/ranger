@@ -1,14 +1,14 @@
 "use client";
 
 import clsx from "clsx";
+import { ListChecks, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { integer, isoDay, pct, prettyReason, tone, usd } from "@/lib/format";
 import { EquityChart } from "./equity-chart";
-import { ArchCrest, FleuronDivider } from "./ornament";
 import { actionLabel, OutcomeBadge } from "./receipt-meta";
 import { StrategistSection } from "./strategist-section";
 import type { AuditEntry, Scorecard, ScorecardPool, StrategistPayload, WeekendAggregate } from "./types";
-import { ArrowAction, Disclosure, FigureLabel, SelectChevron, selectClass, Tag } from "./ui";
+import { ArrowAction, buttonClass, Disclosure, FigureLabel, SelectChevron, selectClass, Tag } from "./ui";
 
 const Money = ({ value, className }: { value: number; className?: string }) => (
   <span className={clsx("num whitespace-nowrap", tone(value), className)}>{usd(value, { signed: true })}</span>
@@ -16,10 +16,16 @@ const Money = ({ value, className }: { value: number; className?: string }) => (
 
 const Nowrap = ({ children }: { children: ReactNode }) => <span className="whitespace-nowrap">{children}</span>;
 
+function jumpToSection(id: "strategist" | "audit") {
+  const heading = document.getElementById(id);
+  heading?.focus({ preventScroll: true });
+  heading?.scrollIntoView({ block: "start" });
+}
+
 function H2({ id, children, sub }: { id: string; children: ReactNode; sub?: ReactNode }) {
   return (
     <div className="mb-3 flex flex-col gap-1.5 sm:mb-4">
-      <h2 id={id} className="m-0 font-display text-[24px] leading-[1.18] font-semibold tracking-[-0.01em] text-ink sm:text-[26px]">{children}</h2>
+      <h2 tabIndex={-1} id={id} className="m-0 text-[24px] leading-[1.18] font-semibold tracking-[-0.01em] text-ink sm:text-[26px]">{children}</h2>
       {sub && <p className="m-0 max-w-[70ch] text-[15px] leading-[1.5] text-ink-soft">{sub}</p>}
     </div>
   );
@@ -43,28 +49,28 @@ export function ScorecardView({ scorecard, strategist, pool, onPoolChange, onIns
   const longestDays = Math.round(Math.max(...pools.map((p) => p.toTs - p.fromTs)) / 86_400);
 
   return (
-    <div className="flex flex-col gap-6 sm:gap-12">
-      <div className="flex flex-col gap-4 sm:gap-6">
-        <div className="flex flex-col gap-1">
-          <h1 id="heading-scorecard" tabIndex={-1} className="m-0 scroll-mt-28 font-display text-[34px] leading-[1.05] font-semibold tracking-[-0.015em] text-ink outline-none sm:text-[38px]">
-            Scorecard
-          </h1>
-          {/* On a phone the totals plate says this in its own words, which keeps the equity curve above the fold. */}
-          <p className="num m-0 text-[15px] text-ink-soft max-sm:hidden">
-            Historical backtest · {pools.length} pools · {usd(startCapitalUsd, { whole: true })} each · up to {longestDays} days of
-            CoinGecko pool history, marked at the last candle
-          </p>
+    <div className="flex flex-col gap-8 sm:gap-10">
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <h1 id="heading-scorecard" tabIndex={-1} className="font-semibold text-ink outline-none">Backtests</h1>
+            <p className="text-sm text-ink-soft">
+              Historical replay · {pools.length} pools · Up to {longestDays} days of CoinGecko data
+            </p>
+          </div>
+          <nav aria-label="Backtest sections" className="flex flex-wrap gap-2">
+            <button type="button" className={clsx(buttonClass.secondary, "max-sm:px-2.5")} onClick={() => jumpToSection("strategist")}><Sparkles aria-hidden size={16} />AI Strategist</button>
+            <button type="button" className={clsx(buttonClass.secondary, "max-sm:px-2.5")} onClick={() => jumpToSection("audit")}><ListChecks aria-hidden size={16} />Decision audit</button>
+          </nav>
         </div>
 
-        {/* The financial truth leads: what the agent made or lost. Its two benchmark edges sit right beside it. */}
-        <section aria-label="Totals across all pools" className="plate-framed mt-3 p-1.5">
-          <ArchCrest />
-          <div className="grid grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_1.1fr]">
+        <section aria-label="Totals across all pools" className="surface p-1.5">
+          <div className="grid grid-cols-2 lg:grid-cols-[1.12fr_1fr_1fr_1.2fr]">
             <HeroCell
               lead
-              label="Agent net"
+              label="Agent net return"
               className="col-span-2 border-b border-line lg:col-span-1 lg:border-r lg:border-b-0"
-              note={`Historical backtest · snapshot ${scorecard.snapshot.generatedAt.slice(0, 10)}`}
+              note={`Snapshot ${scorecard.snapshot.generatedAt.slice(0, 10)}`}
               scope={`on ${usd(startTotal, { whole: true })}`}
               sub={`On ${usd(startTotal, { whole: true })} across ${pools.length} pools`}
             >
@@ -76,12 +82,12 @@ export function ScorecardView({ scorecard, strategist, pool, onPoolChange, onIns
             <HeroCell label="Edge vs static ±10%" className="lg:border-r lg:border-line" sub={<>Static range <Nowrap>{usd(staticRange, { whole: true })}</Nowrap></>}>
               <Money value={agent - staticRange} />
             </HeroCell>
-            <HeroCell label="Fees · IL · swap" className="max-lg:hidden" sub="IL, impermanent loss: value a range gives up against holding as prices move">
-              <dl className="m-0 flex flex-col gap-0.5 font-sans text-[15px] leading-[1.35] tracking-normal">
-                {([["Fees", sum((p) => p.feesUsd)], ["IL", sum((p) => p.impermanentLossUsd)], ["Swap", -sum((p) => p.swapCostsUsd)]] as const).map(([label, value]) => (
+            <HeroCell label="Costs and fees" className="max-lg:hidden" sub={null}>
+              <dl className="m-0 flex flex-col gap-1 font-sans text-[13px] leading-[1.35] tracking-normal">
+                {([["Fees", sum((p) => p.feesUsd)], ["Impermanent loss", sum((p) => p.impermanentLossUsd)], ["Swap", -sum((p) => p.swapCostsUsd)]] as const).map(([label, value]) => (
                   <div key={label} className="flex items-baseline justify-between gap-3">
                     <dt className="text-ink-soft">{label}</dt>
-                    <dd className="m-0 font-serif font-medium"><Money value={value} /></dd>
+                    <dd className="m-0 font-medium"><Money value={value} /></dd>
                   </div>
                 ))}
               </dl>
@@ -91,29 +97,26 @@ export function ScorecardView({ scorecard, strategist, pool, onPoolChange, onIns
       </div>
 
       <EquitySection scorecard={scorecard} pool={pool} onPoolChange={onPoolChange} />
-      <FleuronDivider className="mx-auto w-full max-w-[560px]" />
-      <PoolsTable scorecard={scorecard} />
-      <FleuronDivider className="mx-auto w-full max-w-[560px]" />
       <StrategistSection strategist={strategist} onUpdated={onStrategistUpdated} />
-      <FleuronDivider className="mx-auto w-full max-w-[560px]" />
+      <PoolsTable scorecard={scorecard} />
       <AuditSection weekend={weekend} audit={audit} onInspect={onInspect} />
 
       <section aria-labelledby="method">
         <H2 id="method">Method and data notes</H2>
         <div className="flex flex-col">
           <Disclosure summary={`Data notes (${scorecard.dataNotes.length})`}>
-            <ul className="m-0 flex max-w-[70ch] flex-col gap-2 pl-5 text-[14.5px] leading-[1.5] text-ink-soft marker:text-muted">
+            <ul className="m-0 flex max-w-[70ch] flex-col gap-2 pl-5 text-[14px] leading-[1.5] text-ink-soft marker:text-muted">
               {scorecard.dataNotes.map((note) => <li key={note}>{note}</li>)}
             </ul>
           </Disclosure>
           <Disclosure summary={`Backtest assumptions (${scorecard.assumptions.length})`}>
-            <ol className="m-0 flex max-w-[70ch] flex-col gap-2 pl-5 text-[14.5px] leading-[1.5] text-ink-soft marker:text-muted">
+            <ol className="m-0 flex max-w-[70ch] flex-col gap-2 pl-5 text-[14px] leading-[1.5] text-ink-soft marker:text-muted">
               {scorecard.assumptions.map((line) => <li key={line}>{line}</li>)}
             </ol>
           </Disclosure>
         </div>
-        <p className="mt-4 mb-0 text-[12.5px] leading-[1.5] text-muted">
-          Full manifest sha256 <span className="font-mono break-all">{scorecard.snapshot.manifestSha256}</span>
+        <p className="mt-4 mb-0 text-[12px] leading-[1.5] text-muted">
+          Snapshot {scorecard.snapshot.version} · {scorecard.validationPassed ? "Validated" : "Validation failed"} · SHA-256 <span className="font-mono break-all">{scorecard.snapshot.manifestSha256}</span>
         </p>
       </section>
     </div>
@@ -138,11 +141,11 @@ function HeroCell({ label, sub, note, scope, lead, className, children }: {
         <FigureLabel className="shrink-0">{label}</FigureLabel>
         {note && <span className="num text-[13px] leading-[1.4] text-ink-soft lg:hidden">{note}</span>}
       </div>
-      <div className={clsx("flex flex-wrap items-baseline gap-x-3 font-serif leading-[1.1] font-medium tracking-[-0.01em]", lead ? "text-[32px] sm:text-[38px]" : "text-[22px] sm:text-[28px]")}>
+      <div className={clsx("flex flex-wrap items-baseline gap-x-3 leading-[1.1] font-medium tracking-[-0.01em]", lead ? "text-[30px] xl:text-[36px]" : "text-[clamp(18px,5.1vw,26px)]")}>
         {children}
-        {lead && <span className="num font-sans text-[13.5px] leading-[1.4] font-normal tracking-normal text-ink-soft lg:hidden">{scope ?? sub}</span>}
+        {lead && <span className="num font-sans text-[13px] leading-[1.4] font-normal tracking-normal text-ink-soft lg:hidden">{scope ?? sub}</span>}
       </div>
-      <div className={clsx("num text-[13.5px] leading-[1.4] text-ink-soft", lead && "max-lg:hidden")}>{sub}</div>
+      <div className={clsx("num text-[13px] leading-[1.4] text-ink-soft", lead && "max-lg:hidden")}>{sub}</div>
       {note && <div className="num text-[13px] leading-[1.4] text-muted max-lg:hidden">{note}</div>}
     </div>
   );
@@ -151,8 +154,8 @@ function HeroCell({ label, sub, note, scope, lead, className, children }: {
 /** Scorecard pools grouped as in Receipts: live crypto venues, tokenized equities, exited pools. */
 function poolGroups(pools: ScorecardPool[]) {
   return [
-    { label: "Crypto venues", pools: pools.filter((p) => p.finalStatus !== "exited" && p.pool.assetClass === "crypto") },
     { label: "Tokenized equities", pools: pools.filter((p) => p.finalStatus !== "exited" && p.pool.assetClass === "tokenized_stock") },
+    { label: "Crypto venues", pools: pools.filter((p) => p.finalStatus !== "exited" && p.pool.assetClass === "crypto") },
     { label: "Exited pools", pools: pools.filter((p) => p.finalStatus === "exited") },
   ].filter((group) => group.pools.length > 0);
 }
@@ -162,13 +165,16 @@ function EquitySection({ scorecard, pool: address, onPoolChange }: {
   pool: string | null;
   onPoolChange: (pool: string | null) => void;
 }) {
-  const pool = scorecard.pools.find((p) => p.pool.address === address) ?? scorecard.pools[0];
+  const equities = scorecard.pools.filter((p) => p.pool.category === "tokenized_stock");
+  const pool = scorecard.pools.find((p) => p.pool.address === address)
+    ?? equities.sort((a, b) => b.candles - a.candles)[0] ?? scorecard.pools[0];
   return (
     <section aria-labelledby="equity">
-      <H2 id="equity" sub={<span className="max-sm:hidden">Each strategy starts from the same endowment, half of each token at the first candle, so the lines share an origin.</span>}>
+      <H2 id="equity" sub={<span className="max-sm:hidden">Each strategy starts with half its capital in each token.</span>}>
         Equity from {usd(scorecard.startCapitalUsd, { whole: true })}
       </H2>
       <EquityChart
+        key={pool.pool.address}
         points={pool.equityCurve}
         start={scorecard.startCapitalUsd}
         controls={
@@ -201,7 +207,7 @@ function EquitySection({ scorecard, pool: address, onPoolChange }: {
   );
 }
 
-/** A horizontally scrolling table region with a warm fade on the edge that still has columns beyond it. */
+/** A horizontally scrolling table region with a fade on the edge that still has columns beyond it. */
 function ScrollTable({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
@@ -219,7 +225,7 @@ function ScrollTable({ label, children, className }: { label: string; children: 
     };
   }, []);
   return (
-    <div className={clsx("relative overflow-hidden rounded-[6px] border border-line-strong bg-raised", className)}>
+    <div className={clsx("relative overflow-hidden rounded-[10px] border border-line-strong bg-raised", className)}>
       <div ref={ref} role="region" aria-label={label} tabIndex={0} className="scroll-quiet overflow-x-auto focus-visible:-outline-offset-2">
         {children}
       </div>
@@ -249,11 +255,11 @@ function PoolTags({ pool }: { pool: ScorecardPool["pool"] }) {
  */
 function PoolLedger({ pools }: { pools: ScorecardPool[] }) {
   return (
-    <ul aria-label="Per-pool backtest performance" className="m-0 flex list-none flex-col rounded-[6px] border border-line-strong bg-raised p-0 sm:hidden">
+    <ul aria-label="Per-pool backtest performance" className="m-0 flex list-none flex-col rounded-[10px] border border-line-strong bg-raised p-0 sm:hidden">
       {pools.map((p) => (
         <li key={p.pool.address} className="flex flex-col gap-2 border-t border-line px-4 py-3.5 first:border-t-0">
           <span className="flex flex-wrap items-center gap-2">
-            <span className="font-display text-[19px] leading-[1.2] font-semibold text-ink">{p.pool.name}</span>
+            <span className="text-[19px] leading-[1.2] font-semibold text-ink">{p.pool.name}</span>
             <PoolTags pool={p.pool} />
           </span>
           <dl className="num m-0 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[14px]">
@@ -261,11 +267,11 @@ function PoolLedger({ pools }: { pools: ScorecardPool[] }) {
               ["Agent net", <Money key="a" value={p.agentPnlUsd} />],
               ["Edge vs hold", <Money key="h" value={p.agentPnlUsd - p.holdPnlUsd} />],
               ["Edge vs static", <Money key="s" value={p.agentPnlUsd - p.staticRangePnlUsd} />],
-              ["Fees / IL", <span key="f" className="whitespace-nowrap"><Money value={p.feesUsd} /> <span className="text-muted">/</span> <Money value={p.impermanentLossUsd} /></span>],
+              ["Fees / IL", <span key="f" className="flex flex-wrap gap-1"><Money value={p.feesUsd} /> <span className="text-muted">/</span> <Money value={p.impermanentLossUsd} /></span>],
             ] as [string, ReactNode][]).map(([label, value]) => (
               <div key={label} className="flex min-w-0 flex-col">
-                <dt className="text-[12.5px] text-muted">{label}</dt>
-                <dd className="m-0 font-serif text-[15.5px] font-medium">{value}</dd>
+                <dt className="text-[12px] text-muted">{label}</dt>
+                <dd className="m-0 text-[15px] font-medium">{value}</dd>
               </div>
             ))}
           </dl>
@@ -275,7 +281,7 @@ function PoolLedger({ pools }: { pools: ScorecardPool[] }) {
   );
 }
 
-const thBase = "py-3 pr-4 text-[12px] font-semibold tracking-[0.06em] uppercase whitespace-nowrap text-muted";
+const thBase = "py-3 pr-4 text-[13px] font-medium whitespace-nowrap text-muted";
 const th = `${thBase} text-right`;
 const td = "py-3 pr-4 text-right whitespace-nowrap";
 
@@ -296,7 +302,7 @@ function PoolsTable({ scorecard }: { scorecard: Scorecard }) {
       </H2>
       <PoolLedger pools={scorecard.pools} />
       <ScrollTable label="Per-pool backtest performance" className="max-sm:hidden">
-        <table className="num w-full min-w-[1040px] border-collapse text-[14.5px]">
+        <table className="num w-full min-w-[1040px] border-collapse text-[14px]">
           <thead>
             <tr className="border-b border-line-strong">
               <th className={clsx(thBase, "sticky left-0 z-10 bg-raised pl-4 text-left sm:pl-5")}>Pool</th>
@@ -367,7 +373,7 @@ function AuditSection({ weekend, audit, onInspect }: {
         Weekend gaps and decision audit
       </H2>
 
-      <div className="plate-framed p-1.5">
+      <div className="surface p-1.5">
         <div className="grid grid-cols-2 lg:grid-cols-4">
           <AuditFigure label="Weekends, agent vs static" className="border-r border-b border-line lg:border-b-0" value={<Money value={held.netVsStaticUsd} />}>
             Beat the static range in {held.agentBeatStaticWindows} of {held.windows} held windows
@@ -419,8 +425,8 @@ function AuditFigure({ label, value, children, className }: { label: string; val
   return (
     <div className={clsx("flex min-w-0 flex-col gap-1.5 px-3.5 py-4 sm:px-6 sm:py-5", className)}>
       <FigureLabel>{label}</FigureLabel>
-      <div className="font-serif text-[22px] leading-[1.15] font-medium tracking-[-0.01em] sm:text-[26px]">{value}</div>
-      <div className="text-[13.5px] leading-[1.4] text-ink-soft">{children}</div>
+      <div className="text-[22px] leading-[1.15] font-medium tracking-[-0.01em] sm:text-[26px]">{value}</div>
+      <div className="text-[13px] leading-[1.4] text-ink-soft">{children}</div>
     </div>
   );
 }
@@ -428,7 +434,7 @@ function AuditFigure({ label, value, children, className }: { label: string; val
 function AuditList({ title, entries, onInspect }: { title: string; entries: AuditEntry[]; onInspect: (entry: AuditEntry) => void }) {
   return (
     <div>
-      <h3 className="m-0 mb-2 font-display text-[20px] leading-[1.2] font-semibold text-ink">{title}</h3>
+      <h3 className="m-0 mb-2 text-[20px] leading-[1.2] font-semibold text-ink">{title}</h3>
       <ol className="m-0 flex list-none flex-col border-y border-line-strong p-0">
         {entries.map((entry) => (
           <li key={entry.receiptId} className="flex flex-col gap-1.5 border-t border-line py-3.5 first:border-t-0">
@@ -442,11 +448,11 @@ function AuditList({ title, entries, onInspect }: { title: string; entries: Audi
             <p className="m-0 text-[14px] leading-[1.5] text-ink-soft">{prettyReason(entry.reason)}</p>
             <ArrowAction
               onClick={() => onInspect(entry)}
-              label={`Inspect receipt: ${entry.poolName}, ${actionLabel(entry.action)} on ${isoDay(entry.ts)}`}
+              label={`View decision for ${entry.poolName}, ${actionLabel(entry.action)} on ${isoDay(entry.ts)}`}
               data-audit-receipt={entry.receiptId}
-              className="w-fit scroll-mt-28 text-[13.5px]"
+              className="w-fit scroll-mt-28 text-[13px]"
             >
-              Inspect receipt
+              View decision
             </ArrowAction>
           </li>
         ))}
@@ -480,11 +486,11 @@ function WeekendDetail({ weekend }: { weekend: Scorecard["weekendGapReport"] }) 
     <div className="flex flex-col gap-5">
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <div>
-          <h3 className="m-0 font-display text-[19px] font-semibold text-ink">Held into the close · {weekend.aggregateWhileAgentDeployed.windows} windows</h3>
+          <h3 className="m-0 text-[19px] font-semibold text-ink">Held into the close · {weekend.aggregateWhileAgentDeployed.windows} windows</h3>
           <AggregateRows data={weekend.aggregateWhileAgentDeployed} />
         </div>
         <div>
-          <h3 className="m-0 font-display text-[19px] font-semibold text-ink">Every window · {weekend.aggregate.windows} windows</h3>
+          <h3 className="m-0 text-[19px] font-semibold text-ink">Every window · {weekend.aggregate.windows} windows</h3>
           <AggregateRows data={weekend.aggregate} />
         </div>
       </div>
@@ -512,7 +518,7 @@ function WeekendDetail({ weekend }: { weekend: Scorecard["weekendGapReport"] }) 
                 <td className={td}><Money value={-row.feesForegoneUsd} /></td>
                 <td className={clsx(td, "text-ink")}>{row.maxAbsWeekendSpreadPct === null ? "—" : pct(row.maxAbsWeekendSpreadPct)}</td>
                 <td className={clsx(td, "text-ink")}>{row.meanAbsMondayGapPct === null ? "—" : pct(row.meanAbsMondayGapPct)}</td>
-                <td className={clsx(td, "pr-4 font-mono text-[12.5px] text-ink-soft sm:pr-5")}>
+                <td className={clsx(td, "pr-4 font-mono text-[12px] text-ink-soft sm:pr-5")}>
                   {launched.get(name)?.firstCandle ?? "—"}
                   <span className="text-muted"> · launched {launched.get(name)?.poolCreatedAt ?? "—"}</span>
                 </td>

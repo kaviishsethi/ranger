@@ -1,16 +1,16 @@
-// Brand constants. Rationale, contrast figures and the naming trail live in docs/BRAND.md.
+// Brand constants. Identity and assets live in docs/BRAND.md.
 export const BRAND = {
   name: "Ranger",
   slug: "ranger",
-  tagline: "Keeps your Meteora liquidity in range — even while Wall Street sleeps.",
+  tagline: "Check supported Meteora pools, review proposed liquidity changes and backtest strategies.",
   logoPath: "/logo.svg",
   faviconPath: "/favicon.svg",
   colors: {
-    ink: "#15202B",
-    accentLight: "#A44908",
-    accentDark: "#F0A830",
-    paper: "#F4F1EA",
-    slate: "#0F1720",
+    ink: "#161b22",
+    accentLight: "#087556",
+    accentDark: "#6ee6b3",
+    paper: "#ffffff",
+    slate: "#103c32",
   },
   memoPrefix: "ranger",
 } as const;

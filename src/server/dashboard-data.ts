@@ -111,6 +111,8 @@ export interface LivePosition extends PoolDescriptor {
   source: "live";
   ts: number | null;
   currentPrice: number | null;
+  volume24hUsd: number | null;
+  change24hPct: number | null;
   quoteUsd: number | null;
   usdClose: number | null;
   lowerPrice: number | null;
@@ -120,6 +122,7 @@ export interface LivePosition extends PoolDescriptor {
   halfWidthPct: number | null;
   distanceToEdgePct: number | null;
   deployedUsd: number | null;
+  observedOnChain: boolean;
   stockSpreadPct: number | null;
   lastRegularCloseUsd: number | null;
   liquidityEventsSupported: boolean;
@@ -135,15 +138,19 @@ export async function getPositions() {
     const state = market && runtime.positions[pool.address];
     const range = state?.position;
     const currentPrice = market?.currentPrice ?? null;
+    const candle = market?.evidence.find((item) => item.label === "ohlcv_hour")?.values;
     const lowerPrice = range?.lowerPrice ?? null;
     const upperPrice = range?.upperPrice ?? null;
     return {
       ...pool, source: "live", status: market ? state?.status ?? "idle" : "unchecked",
+      volume24hUsd: typeof candle?.trailing24hVolumeUsd === "number" ? candle.trailing24hVolumeUsd : null,
+      change24hPct: !candle?.synthetic && typeof candle?.change24hPct === "number" ? candle.change24hPct : null,
       ts: market?.ts ?? null, currentPrice, quoteUsd: market?.quoteUsd ?? null, usdClose: market?.usdClose ?? null,
       lowerPrice, upperPrice, lowerBinId: range?.lowerBinId ?? null, upperBinId: range?.upperBinId ?? null,
       halfWidthPct: lowerPrice !== null && upperPrice !== null ? halfWidthPctOf(lowerPrice, upperPrice) : null,
       distanceToEdgePct: currentPrice && lowerPrice !== null && upperPrice !== null
         ? 100 * Math.min(currentPrice - lowerPrice, upperPrice - currentPrice) / currentPrice : null,
+      observedOnChain: market?.evidence.some((item) => item.label === "owner_position") ?? false,
       deployedUsd: state?.status === "active" ? range?.entryValueUsd ?? null : null,
       stockSpreadPct: market?.stockSpreadPct ?? null, lastRegularCloseUsd: market?.lastRegularCloseUsd ?? null,
       liquidityEventsSupported: market?.liquidityEventsSupported ?? false,
@@ -186,7 +193,7 @@ function loadReplayAudits(replay: ReplayResults) {
 }
 
 const receiptActions: readonly AgentActionKind[] = [
-  "open", "hold", "recenter", "widen_pre_close", "park_weekend", "reenter_open", "exit_danger", "skip_policy", "close",
+  "open", "hold", "recenter", "widen_pre_close", "park_weekend", "park_session", "reenter_open", "exit_danger", "skip_policy", "close",
 ];
 
 export async function getReceipts(query: URLSearchParams) {
@@ -229,7 +236,7 @@ export async function getReceipts(query: URLSearchParams) {
       case "wins": return (receipt.audit?.benefitUsd ?? 0) > 0;
       case "mistakes": return (receipt.audit?.benefitUsd ?? 0) < 0;
       case "danger": return receipt.action.kind === "exit_danger";
-      case "market_hours": return ["park_weekend", "reenter_open", "widen_pre_close"].includes(receipt.action.kind) ||
+      case "market_hours": return ["park_weekend", "park_session", "reenter_open", "widen_pre_close"].includes(receipt.action.kind) ||
         receipt.memo.split("|")[6] === "reopen_narrow";
       default: return true;
     }

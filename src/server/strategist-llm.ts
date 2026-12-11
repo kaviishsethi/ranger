@@ -260,7 +260,10 @@ export async function runStrategistToolLoop(options: LoopOptions) {
       const anthropic = provider.provider === "anthropic";
       const messages: unknown[] = anthropic ? [] : [{ role: "system", content: options.system }];
       messages.push({ role: "user", content: options.prompt });
-      const schemas = options.tools.map(({ name, description, inputSchema }) => anthropic
+      // Structured final answers are terminal messages, never executed as tools.
+      const submit = { name: "submit_research", description: "Finish research. Submit the final selection alone.",
+        inputSchema: options.finalSchema };
+      const schemas = [...options.tools, submit].map(({ name, description, inputSchema }) => anthropic
         ? { name, description, input_schema: inputSchema }
         : { type: "function", function: { name, description, parameters: inputSchema } });
       let used = 0;
@@ -268,15 +271,22 @@ export async function runStrategistToolLoop(options: LoopOptions) {
       const ids = new Set<string>();
 
       for (let turns = 1; turns <= MAX_TURNS; turns++) {
+        const tools = simulations === MAX_SIMULATIONS || used === MAX_TOOL_CALLS || turns === MAX_TURNS
+          ? schemas.slice(-1) : schemas;
         const payload = anthropic
-          ? { model: provider.model, system: options.system, messages, tools: schemas, max_tokens: 2048 }
+          ? { model: provider.model, system: options.system, messages, tools, max_tokens: 2048 }
           : provider.useMaxTokens
-            ? { model: provider.model, messages, tools: schemas, max_tokens: 2048 }
-            : { model: provider.model, messages, tools: schemas, max_completion_tokens: 2048 };
+            ? { model: provider.model, messages, tools, max_tokens: 2048,
+                // Keep the bounded response available for tool arguments and the final JSON.
+                ...(provider.url.startsWith(OPENCODE_GO_BASE_URL + "/") && provider.model.startsWith("deepseek-")
+                  ? { thinking: { type: "disabled" } } : {}) }
+            : { model: provider.model, messages, tools, max_completion_tokens: 2048 };
         const turn = await budgeted(signal, MAX_PROVIDER_MS, "Provider call",
           (callSignal) => post(provider, payload, callSignal, options.fetcher ?? fetch));
-        if (!turn.calls.length) {
-          const final = parseJson(turn.text, "invalid_response", true);
+        const submission = turn.calls.find((call) => call.name === submit.name);
+        if (!turn.calls.length || submission) {
+          if (submission && (!submission.id || ids.has(submission.id) || turn.calls.length !== 1)) return invalidResponse();
+          const final = submission ? submission.args : parseJson(turn.text, "invalid_response", true);
           if (!isObject(final) || !conforms(final, options.finalSchema)) return invalidResponse();
           return { final, turns, toolCalls: used, simulations, provider: provider.provider, model: provider.model };
         }

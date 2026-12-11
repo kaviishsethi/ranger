@@ -142,20 +142,18 @@ function rebase(current: Form, from: Form, saved: Form): Form {
 /** Pool switches in three short groups, so no view shows eleven peer switches at once. */
 function poolGroups(pools: Position[]) {
   return [
-    { label: "Crypto pools", pools: pools.filter((p) => p.category !== "dead" && p.assetClass === "crypto") },
-    { label: "Tokenized equities", pools: pools.filter((p) => p.category !== "dead" && p.assetClass === "tokenized_stock") },
-    { label: "Exited / thin pools", pools: pools.filter((p) => p.category === "dead") },
+    { label: "Crypto", pools: pools.filter((p) => p.assetClass === "crypto") },
+    { label: "Tokenized stocks", pools: pools.filter((p) => p.assetClass === "tokenized_stock") },
   ].filter((group) => group.pools.length > 0);
 }
 
-export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools, execution, executionLabel, fallbackFocus }: {
+export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools, execution, fallbackFocus }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
   initialPolicy: Policy;
   pools: Position[];
   execution: Overview["execution"];
-  executionLabel: string;
   fallbackFocus?: RefObject<HTMLElement | null>;
 }) {
   // `base` is the last policy read from or written to the server; `form` is the draft. Edits survive closing the
@@ -271,10 +269,10 @@ export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools
       setForm(next);
       onSaved();
       if (same(next, saved)) {
-        toast.success("Policy saved", { description: "The next check runs under these limits." });
+        toast.success("Settings saved", { description: "The next check runs under these limits." });
         if (session === opened.current) onOpenChange(false);
       } else {
-        toast.success("Policy saved", { description: "Edits made while saving are still unsaved." });
+        toast.success("Settings saved", { description: "Edits made while saving are still unsaved." });
       }
     } catch (caught) {
       const message = (caught as Error).message;
@@ -314,7 +312,6 @@ export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools
     }
   }
 
-  const allowedCount = form.allowed.length;
   const profileEntries = Object.entries(activeProfiles);
 
   return (
@@ -322,8 +319,8 @@ export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools
       open={open}
       onOpenChange={onOpenChange}
       fallbackFocus={fallbackFocus}
-      title="Policy"
-      subtitle="Every decision reads its limits here. Saved limits apply from the next check."
+      title="Pool settings"
+      subtitle="Ranger checks every listed pool. Choose which ones can open new positions."
       footer={
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-[14px]">
@@ -360,8 +357,8 @@ export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools
     >
       <div className="flex flex-col gap-7">
         {load.status === "error" && (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[#e2bdb3] bg-rose-wash px-4 py-3">
-            <p className="m-0 min-w-0 text-[14.5px] leading-[1.45] text-ink">
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-coral/25 bg-rose-wash px-4 py-3">
+            <p className="m-0 min-w-0 text-[14px] leading-[1.45] text-ink">
               Couldn’t read the stored policy. Showing the last copy this page saw. <span className="text-ink-soft">{load.message}</span>
             </p>
             <button type="button" className={clsx(buttonClass.secondary, "gap-1.5")} onClick={() => void read()}>
@@ -371,28 +368,66 @@ export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools
           </div>
         )}
 
+        <section aria-labelledby="policy-pools" className="flex flex-col">
+          <h3 id="policy-pools" className="m-0 mb-1.5 flex flex-wrap items-baseline gap-x-2 text-[22px] leading-[1.2] font-semibold text-ink">
+            Allowed pools
+          </h3>
+          {poolGroups(pools).map((group) => {
+            const on = group.pools.filter((p) => form.allowed.includes(p.address)).length;
+            return (
+              <Disclosure
+                key={group.label}
+                className="border-t border-line"
+                summary={<>{group.label} <span className="num font-normal text-muted">{on} of {group.pools.length} enabled</span></>}
+              >
+                <div className="flex flex-col pb-1 pl-6">
+                  {group.pools.map((p) => (
+                    <ToggleRow
+                      key={p.address}
+                      label={p.name}
+                      hint={!form.allowTokenizedStocksLive && p.assetClass === "tokenized_stock" ? "Proposals paused" : p.category === "dead" ? "Risk test pool" : undefined}
+                      checked={form.allowed.includes(p.address)}
+                      onChange={(checked) => edit((prev) => ({
+                        ...prev,
+                        allowed: (checked ? [...prev.allowed, p.address] : prev.allowed.filter((a) => a !== p.address)).sort(),
+                      }))}
+                    />
+                  ))}
+                </div>
+              </Disclosure>
+            );
+          })}
+        </section>
+
         <section aria-labelledby="policy-execution" className="flex flex-col">
-          <h3 id="policy-execution" className="m-0 mb-1.5 font-display text-[22px] leading-[1.2] font-semibold text-ink">Execution</h3>
-          <StatusRow label="Mode">
-            <StatusDot tone={execution.liveTradingEnabled && execution.privyConfigured ? "sage" : "hollow"}>{executionLabel}</StatusDot>
-          </StatusRow>
-          <StatusRow label="Privy policy signer">
-            <StatusDot tone={execution.privyConfigured ? "sage" : "hollow"}>{execution.privyConfigured ? "Configured, revocable" : "Not configured"}</StatusDot>
-          </StatusRow>
-          <StatusRow label="Live trading">
-            <StatusDot tone={execution.liveTradingEnabled ? "sage" : "hollow"}>{execution.liveTradingEnabled ? "Enabled (signing only, no broadcast)" : "Off (unsigned proposals)"}</StatusDot>
-          </StatusRow>
+          <h3 id="policy-execution" className="mb-1.5 font-semibold text-ink">Transactions</h3>
+          <p className="mb-3 text-sm">
+            {execution.ownerConfigured
+              ? "Checks can prepare unsigned transactions for your configured wallet."
+              : "No wallet configured. Checks use your capital limit to model positions."}
+          </p>
           <ToggleRow
-            label="Allow tokenized-stock proposals"
-            hint="Off pauses tokenized-stock transaction proposals."
+            label="Allow stock transactions"
+            hint="When off, Ranger still evaluates stock pools."
             checked={form.allowTokenizedStocksLive}
             onChange={(checked) => edit((prev) => ({ ...prev, allowTokenizedStocksLive: checked }))}
           />
+          <Disclosure summary="Signing configuration">
+            <StatusRow label="Privy signer">
+              <StatusDot tone={execution.privyConfigured ? "sage" : "hollow"}>{execution.privyConfigured ? "Configured" : "Not configured"}</StatusDot>
+            </StatusRow>
+            <StatusRow label="Live signing">
+              <StatusDot tone={execution.liveTradingEnabled && execution.privyConfigured ? "sage" : "hollow"}>
+                {execution.liveTradingEnabled && execution.privyConfigured ? "Enabled" : "Off"}
+              </StatusDot>
+            </StatusRow>
+            <p className="text-sm">Only a separate live run can sign. Ranger never broadcasts transactions.</p>
+          </Disclosure>
         </section>
 
         {profileEntries.length > 0 && (
           <section aria-labelledby="policy-profiles" className="flex flex-col">
-            <h3 id="policy-profiles" className="m-0 mb-1.5 font-display text-[22px] leading-[1.2] font-semibold text-ink">
+            <h3 id="policy-profiles" className="m-0 mb-1.5 text-[22px] leading-[1.2] font-semibold text-ink">
               Verified strategist overrides
             </h3>
             {profileEntries.map(([poolAddress, profile]) => {
@@ -421,7 +456,7 @@ export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools
 
         {groups.map((group) => (
           <fieldset key={group.title} className="m-0 flex flex-col border-0 p-0">
-            <legend className="mb-1.5 p-0 font-display text-[22px] leading-[1.2] font-semibold text-ink">{group.title}</legend>
+            <legend className="mb-1.5 p-0 text-[22px] leading-[1.2] font-semibold text-ink">{group.title}</legend>
             {group.fields.map((f) => (
               <NumberRow
                 key={f.key}
@@ -438,37 +473,7 @@ export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools
           </fieldset>
         ))}
 
-        <section aria-labelledby="policy-pools" className="flex flex-col">
-          <h3 id="policy-pools" className="m-0 mb-1.5 flex flex-wrap items-baseline gap-x-2 font-display text-[22px] leading-[1.2] font-semibold text-ink">
-            Allowed pools
-            <span className="num font-sans text-[14px] font-normal text-ink-soft">{allowedCount} of {pools.length} enabled</span>
-          </h3>
-          {poolGroups(pools).map((group) => {
-            const on = group.pools.filter((p) => form.allowed.includes(p.address)).length;
-            return (
-              <Disclosure
-                key={group.label}
-                className="border-t border-line"
-                summary={<>{group.label} ({group.pools.length}) <span className="num font-normal text-ink-soft">· {on} on</span></>}
-              >
-                <div className="flex flex-col pb-1 pl-6">
-                  {group.pools.map((p) => (
-                    <ToggleRow
-                      key={p.address}
-                      label={p.name}
-                      hint={!form.allowTokenizedStocksLive && p.assetClass === "tokenized_stock" ? "Proposals paused" : p.category === "dead" ? "Dead pool" : undefined}
-                      checked={form.allowed.includes(p.address)}
-                      onChange={(checked) => edit((prev) => ({
-                        ...prev,
-                        allowed: (checked ? [...prev.allowed, p.address] : prev.allowed.filter((a) => a !== p.address)).sort(),
-                      }))}
-                    />
-                  ))}
-                </div>
-              </Disclosure>
-            );
-          })}
-        </section>
+
       </div>
     </SlideOver>
   );
@@ -518,7 +523,7 @@ function NumberRow({ id, label, hint, unit, value, error, step, onChange }: {
           aria-describedby={described}
           onChange={(event) => onChange(event.target.value)}
           className={clsx(
-            "num block h-11 w-full rounded-[6px] border bg-raised text-right text-[15.5px] text-ink outline-none transition-[border-color,box-shadow] duration-200 ease-calm",
+            "num block h-11 w-full rounded-[10px] border bg-raised text-right text-[15px] text-ink outline-none transition-[border-color,box-shadow] duration-200 ease-calm",
             "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
             pad,
             // An invalid field keeps its rose border; focus adds a 2px rose ring so focus never disappears into the error.
@@ -531,7 +536,7 @@ function NumberRow({ id, label, hint, unit, value, error, step, onChange }: {
           aria-hidden
           className={clsx(
             "pointer-events-none absolute inset-y-0 flex items-center text-field-muted",
-            prefix ? "left-3 text-[14.5px]" : "right-3 text-[13.5px]",
+            prefix ? "left-3 text-[14px]" : "right-3 text-[13px]",
           )}
         >
           {unit}

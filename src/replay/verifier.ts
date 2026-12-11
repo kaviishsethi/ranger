@@ -1,4 +1,7 @@
+import type { Mandate } from "../lib/portfolio";
 import { createHash } from "node:crypto";
+import { freshEquityPrint } from "../engine/equity-strategy";
+import { getUsMarketSession } from "../lib/market-hours";
 import { estimateBarFeeUsd, fullExitCostBps, openPosition, swapDepthUsd, valueUsd } from "../engine/lp-math";
 import { DEFAULT_MAX_EXIT_COST_BPS, validatePoolOverrides } from "../engine/policy";
 import { RANGE_HORIZON_HOURS } from "../engine/volatility";
@@ -158,6 +161,7 @@ interface ProposalInput {
 }
 
 export interface VerifyStrategyInput extends ProposalInput {
+  mandate?: Mandate;
   poolAddress: string;
   profileId: StrategyProfileId;
 }
@@ -193,10 +197,10 @@ function maxDrawdown(series: number[], capital: number) {
   return round(drawdown);
 }
 
-function compareWindow(data: PoolFrames, baseline: PolicyConfig, candidate: PolicyConfig) {
-  const capital = baseline.maxCapitalPerPoolUsd;
-  const base = data.frames.length ? replayPool(data, baseline, capital) : null;
-  const trial = data.frames.length ? replayPool(data, candidate, capital) : null;
+function compareWindow(data: PoolFrames, baseline: PolicyConfig, candidate: PolicyConfig, mandate?: Mandate) {
+  const capital = mandate && data.frames.length ? mandate.amount * data.frames[0].bar.usdClose : baseline.maxCapitalPerPoolUsd;
+  const base = data.frames.length ? replayPool(data, baseline, capital, mandate) : null;
+  const trial = data.frames.length ? replayPool(data, candidate, capital, mandate) : null;
   const defaultPnlUsd = base?.result.agentPnlUsd ?? 0;
   const candidatePnlUsd = trial?.result.agentPnlUsd ?? 0;
   const signatures = (replay: PoolReplay | null) => new Map(replay?.contexts.flatMap(({ receipt, soldIdle }) => {
@@ -221,10 +225,20 @@ function compareWindow(data: PoolFrames, baseline: PolicyConfig, candidate: Poli
   };
 }
 
+// An isolated replay can have a verified equity reference before a pool is
+// registered for execution. Live validators still require a tracked address.
+export function validateReplayOverrides(input: VerifyStrategyInput) {
+  const { snapshot, poolAddress, overrides, ownerPolicy } = input;
+  const pool = snapshot.pools.find(s => s.pool.address === poolAddress)?.pool;
+  const isolatedEquity = snapshot.researchOnly && pool?.assetClass === "tokenized_stock" &&
+    pool.equityTicker && snapshot.stockIdentities.get(pool.tokenX.address)?.ticker === pool.equityTicker;
+  return validatePoolOverrides(overrides, ownerPolicy, isolatedEquity ? undefined : poolAddress);
+}
+
 function prepare(input: VerifyStrategyInput) {
   if (input.snapshot.manifestSha256 !== input.snapshotSha256) throw new Error("Snapshot hash mismatch");
   const baseline = ownerPolicyForVerification(input.ownerPolicy);
-  const overrides = validatePoolOverrides(input.overrides, baseline);
+  const overrides = validateReplayOverrides(input);
   const candidate = { ...baseline, ...overrides };
   const lookback = Math.max(candidate.volatilityLookbackHours, baseline.volatilityLookbackHours);
   const data = framesFor(input, lookback);
@@ -236,15 +250,39 @@ function prepare(input: VerifyStrategyInput) {
 
 export function evaluateTrainingOnly(input: VerifyStrategyInput) {
   const { baseline, candidate, train } = prepare(input);
-  return compareWindow(train, baseline, candidate).metrics;
+  return compareWindow(train, baseline, candidate, input.mandate).metrics;
+}
+
+function stockEvidence(snapshot: Snapshot, train: PoolFrames) {
+  const identity = snapshot.stockIdentities.get(train.pool.tokenX.address);
+  if (!identity) return;
+  // Classify by completed reference prices at decision time, never by future
+  // bars from the full reference series attached to PoolFrames.
+  const regular: number[] = [];
+  const post: number[] = [];
+  for (const frame of train.frames) {
+    if (frame.bar.synthetic || !(frame.bar.volumeUsd > 0)) continue;
+    const session = getUsMarketSession(frame.ts * 1000).session;
+    if (session !== "regular" && session !== "post") continue;
+    const ref = freshEquityPrint(frame, session);
+    if (ref) (session === "regular" ? regular : post).push(Math.abs(100 * (frame.bar.usdClose / ref.close - 1)));
+  }
+  const summarize = (values: number[]) => ({
+    matchedHours: values.length, medianAbsoluteSpreadPct: values.length ? round(median(values)) : null,
+  });
+  return { ...identity, quote: train.pool.tokenY.symbol, cutoffTs: train.frames.at(-1)?.ts,
+    priceSource: train.frames[0]?.equity?.endpoint,
+    poolSource: snapshot.pools.find(({ pool }) => pool.address === train.pool.address)?.sources.ohlcvUsd.endpoint,
+    regular: summarize(regular), post: summarize(post) };
 }
 
 export function inspectTrainingEvidence(input: VerifyStrategyInput) {
   const { baseline, train } = prepare({ ...input, overrides: {} });
-  const replay = train.frames.length ? replayPool(train, baseline) : null;
+  const replay = train.frames.length ? replayPool(train, baseline, undefined, input.mandate) : null;
   return {
     train,
     regime: classifyPoolRegime(train, baseline),
+    stock: stockEvidence(input.snapshot, train),
     audit: replay ? summarizeHorizonAudit(replay, baseline) : {},
   };
 }
@@ -257,7 +295,7 @@ function scaleDepth(data: PoolFrames, factor: number): PoolFrames {
 }
 
 function hasDepthRules(policy: PolicyConfig, overrides: PoolPolicyOverrides) {
-  return policy.droughtExitMode === "exit_cost_aware" || policy.enforceExitCapacity === true || overrides.maxExitCostBps !== undefined;
+  return !!overrides.blueprint || policy.droughtExitMode === "exit_cost_aware" || policy.enforceExitCapacity === true || overrides.maxExitCostBps !== undefined;
 }
 
 function verdictFor(gates: VerificationGate[]): VerificationVerdict {
@@ -269,12 +307,12 @@ function verdictFor(gates: VerificationGate[]): VerificationVerdict {
 
 export function verifyStrategyProposal(input: VerifyStrategyInput) {
   const { baseline, candidate, overrides, data, train, test } = prepare(input);
-  const trainMetrics = compareWindow(train, baseline, candidate).metrics;
-  const testComparison = compareWindow(test, baseline, candidate);
+  const trainMetrics = compareWindow(train, baseline, candidate, input.mandate).metrics;
+  const testComparison = compareWindow(test, baseline, candidate, input.mandate);
   const testMetrics = testComparison.metrics;
-  const fullComparison = compareWindow(data, baseline, candidate);
+  const fullComparison = compareWindow(data, baseline, candidate, input.mandate);
   const full = fullComparison.metrics;
-  const offsets = OFFSETS_HOURS.map((h) => h === 0 ? testMetrics : compareWindow(sliceFrames(test, h), baseline, candidate).metrics);
+  const offsets = OFFSETS_HOURS.map((h) => h === 0 ? testMetrics : compareWindow(sliceFrames(test, h), baseline, candidate, input.mandate).metrics);
   const offsetDeltasUsd = offsets.map((result) => result.hours ? result.deltaVsDefaultUsd : null);
   const availableOffsets = offsetDeltasUsd.filter((delta): delta is number => delta !== null);
   const medianOffsetDeltaUsd = round(median(availableOffsets));
@@ -297,7 +335,7 @@ export function verifyStrategyProposal(input: VerifyStrategyInput) {
   bestDayDeltaUsd = round(bestDayDeltaUsd);
   const tvlSensitivity = hasDepthRules(candidate, overrides) || hasDepthRules(baseline, {})
     ? [0.25, 4].map((tvlScale) => ({
-      tvlScale, deltaVsDefaultUsd: compareWindow(scaleDepth(test, tvlScale), baseline, candidate).metrics.deltaVsDefaultUsd,
+      tvlScale, deltaVsDefaultUsd: compareWindow(scaleDepth(test, tvlScale), baseline, candidate, input.mandate).metrics.deltaVsDefaultUsd,
     })) : [];
   const drawdownChange = round(testMetrics.candidateMaxDrawdownUsd - testMetrics.defaultMaxDrawdownUsd);
   const realTrainBars = trainMetrics.realBars;
@@ -331,7 +369,13 @@ export function verifyStrategyProposal(input: VerifyStrategyInput) {
     baseline: fullComparison.base ? summarizeHorizonAudit(fullComparison.base, baseline) : {},
     candidate: fullComparison.trial ? summarizeHorizonAudit(fullComparison.trial, candidate) : {},
   };
+  if (input.mandate) {
+    gates.push({ id: "oos_edge", passed: testMetrics.candidatePnlUsd > testMetrics.holdPnlUsd &&
+      offsets.filter(m => m.candidatePnlUsd > m.holdPnlUsd).length >= 5,
+      details: "Must beat holding the original stock amount on the test split and at least five starts." });
+  }
   const scorecard = {
+    ...(input.mandate ? { mandate: input.mandate } : {}),
     proposalId: input.proposalId, title: input.title, rationale: input.rationale, profileId: input.profileId,
     poolAddress: input.poolAddress, poolName: data.pool.name, overrides,
     snapshotSha256: input.snapshotSha256, ownerPolicySha256: canonicalSha256(baseline),

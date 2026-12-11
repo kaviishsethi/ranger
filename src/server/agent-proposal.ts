@@ -19,6 +19,7 @@ export interface ProposalContext {
   managedPositions: PublicKey[];
   withdrawable?: { x: bigint; y: bigint };
   positionReadFailed?: boolean;
+  forbidSwap?: boolean;
   simulate: boolean;
 }
 
@@ -77,6 +78,7 @@ export async function buildUnsignedProposal(input: {
       let x = context.withdrawable?.x ?? atomicTokenAmount(idle.x, pool.tokenX.decimals);
       let y = context.withdrawable?.y ?? atomicTokenAmount(idle.y, pool.tokenY.decimals);
       const swapped = async (inputMint: string, outputMint: string, amount: bigint) => {
+        if (context.forbidSwap) throw new Error("The asset mandate prohibits swaps.");
         const result = await fetchJupiterQuote({
           inputMint, outputMint, amount, ownerPubkey: owner.toBase58(), policy,
         }).catch(() => { throw new Error("Jupiter could not prepare the proposed swap."); });
@@ -97,7 +99,7 @@ export async function buildUnsignedProposal(input: {
         const { lowerBinId, upperBinId } = receipt.action;
         const slippageBps = Math.min(25, Math.floor(policy.maxSwapCostBps));
         const desired = positionAmounts(after.position, bar.close);
-        const desiredX = atomicTokenAmount(desired.x, pool.tokenX.decimals);
+        const desiredX = context.forbidSwap && desired.y === 0 ? x : atomicTokenAmount(desired.x, pool.tokenX.decimals);
         const desiredY = atomicTokenAmount(desired.y, pool.tokenY.decimals);
         if (pool.tokenY.address === usdc) {
           y += atomicTokenAmount(Math.max(0, before.cashUsd - after.cashUsd), pool.tokenY.decimals);

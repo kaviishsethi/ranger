@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as runRoute } from "../src/app/api/strategist/run/route";
 import { POST as applyRoute } from "../src/app/api/strategist/apply/route";
-import { DEFAULT_POLICY } from "../src/engine/policy";
+import { DEFAULT_POLICY, validatePoolOverrides } from "../src/engine/policy";
 import { TRACKED_POOLS } from "../src/lib/pools";
 import * as verifier from "../src/replay/verifier";
 import { canonicalSha256 } from "../src/replay/verifier";
@@ -80,6 +80,21 @@ describe("LLM tool loop", () => {
     expect(sent.max_completion_tokens).toBeUndefined();
   });
 
+  it("accepts only a single schema-valid terminal submission, never executing a mixed batch", async () => {
+    const run = vi.fn(tool.run);
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(anthropicCalls(1, "submit_research", final))
+      .mockResolvedValueOnce(anthropicCalls(1, "submit_research", { ...final, approve: true }))
+      .mockResolvedValueOnce(Response.json({ stop_reason: "tool_use", content: [
+        { type: "tool_use", id: "a", name: "inspect", input: {} },
+        { type: "tool_use", id: "b", name: "submit_research", input: final },
+      ] }));
+    const ask = () => runStrategistToolLoop({ ...options, tools: [{ ...tool, run }], fetcher, env: anthropic });
+    await expect(ask()).resolves.toMatchObject({ final, toolCalls: 0 });
+    await expect(ask()).rejects.toMatchObject({ code: "invalid_response" });
+    await expect(ask()).rejects.toMatchObject({ code: "invalid_response" });
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it("rejects undeclared tool arguments and out-of-schema final data", async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(anthropicCalls(1, tool.name, { unsafe: true }));
     await expect(runStrategistToolLoop({ ...options, tools: [tool], fetcher, env: anthropic }))
@@ -135,7 +150,7 @@ describe("strategist dossier application", () => {
   let root: string;
   let store: ReturnType<typeof createRuntimeStore>;
   const address = TRACKED_POOLS[3].address;
-  const proposalId = "cooldown_48h";
+  const proposalId = "trend_confirmation";
   const committed = getStrategistDossier(createRuntimeStore(path.join(os.tmpdir(), "ranger-test-missing")));
   function artifact() {
     if (!committed) throw new Error("The committed dossier is required for integration tests.");
@@ -168,33 +183,78 @@ describe("strategist dossier application", () => {
     vi.stubGlobal("fetch", fetcher);
     const dossier = await runStrategist({ mode: "auto", poolAddress: TRACKED_POOLS[10].address }, store);
     expect(dossier.provenance.mode).toBe("deterministic_fallback");
-    expect(dossier.proposals.map(({ verdict }) => verdict)).toEqual(Array(6).fill("insufficient_sample"));
+    expect(dossier.proposals.map(({ verdict }) => verdict)).toEqual(Array(9).fill("insufficient_sample"));
     expect(getStrategistDossier(store)?.dossierSha256).toBe(dossier.dossierSha256);
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it("sends only training tool results before independently verifying a live nomination", async () => {
+  const anchor = { equitySession: "regular_only", entry: "immediate", range: "centered", recenter: "anchor" };
+  const trend = { equitySession: "confirmed_post", entry: "recovery", range: "reference", recenter: "confirmed" };
+  const trial = (blueprint: object, index: number, poolAddress = address) =>
+    anthropicCalls(1, "simulate_strategy_proposal", { poolAddress, title: `Trial ${index}`, overrides: { blueprint } }, index);
+  const select = (selectedTrialId: number, extra = {}) => Response.json({
+    stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({
+      selectedTrialId, rationale: "Compared drawdowns on training data.", ...extra,
+    }) }],
+  });
+
+  it("rejects session rules on crypto and reference ranges without a session", () => {
+    expect(() => validatePoolOverrides({ blueprint: trend }, DEFAULT_POLICY, TRACKED_POOLS[0].address)).toThrow(/stock/);
+    expect(() => validatePoolOverrides({ blueprint: { entry: "immediate", range: "reference", recenter: "anchor" } },
+      DEFAULT_POLICY, address)).toThrow(/blueprint/);
+  });
+
+  it("defaults to eligible stocks and verifies the selected design using training-only evidence", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
     const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(anthropicCalls(1, "simulate_strategy_proposal", {
-        poolAddress: address, overrides: { minRebalanceIntervalSec: 172_800 },
-      }))
-      .mockResolvedValueOnce(Response.json({
-        stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ proposals: [{
-          poolAddress: address, profileId: "anchored_rwa", title: "Exercise cooldown", rationale: "Evaluate with independent holdout.",
-          overrides: { minRebalanceIntervalSec: 172_800 },
-        }] }) }],
-      }));
+      .mockResolvedValueOnce(trial(anchor, 1))
+      .mockResolvedValueOnce(trial(trend, 2))
+      .mockResolvedValueOnce(select(2));
     vi.stubGlobal("fetch", fetcher);
-    const dossier = await runStrategist({ mode: "live", poolAddress: address }, store);
-    const body = JSON.parse(String(fetcher.mock.calls[1][1]?.body));
+    const dossier = await runStrategist({ mode: "live" }, store);
+    const first = JSON.parse(String(fetcher.mock.calls[0][1]?.body));
+    const offered = JSON.parse(first.messages[0].content).pools;
+    expect(offered.map((p: { address: string }) => p.address).sort()).toEqual(
+      TRACKED_POOLS.filter(p => p.category === "tokenized_stock").map(p => p.address).sort());
+    expect(dossier.research?.stock).toMatchObject({
+      ticker: "NVDA", tokenId: "nvidia-xstock", quote: "USDC", cutoffTs: dossier.proposals[0].train.toTs,
+    });
+    const body = JSON.parse(String(fetcher.mock.calls[2][1]?.body));
     const training = JSON.parse(body.messages.at(-1).content[0].content);
-    expect(training).toMatchObject({ startingCapitalUsd: 10_000, deltaVsDefaultUsd: 271.64 });
+    expect(training).toEqual({ trialId: 2, ...dossier.proposals[0].train });
     expect(training).not.toHaveProperty("test");
     expect(training).not.toHaveProperty("offsetDeltasUsd");
-    expect(dossier.provenance).toMatchObject({ mode: "live_llm", simulations: 1 });
-    expect(dossier.proposals[0]).toMatchObject({ verdict: "insufficient_sample", testDeltaVsDefaultUsd: 228.79, syntheticOffsetStarts: 7 });
+    expect(dossier.provenance).toMatchObject({ mode: "live_llm", simulations: 2 });
+    expect(dossier.research?.trials.map((t) => t.overrides.blueprint)).toEqual([anchor, trend]);
+    expect(dossier.proposals).toHaveLength(1);
+    expect(dossier.proposals[0]).toMatchObject({ title: "Trial 2", overrides: { blueprint: trend }, syntheticOffsetStarts: 7 });
+    expect(dossier.proposals[0].tvlSensitivity).toHaveLength(2);
     expect(store.readPolicy().strategyProfiles).toBeUndefined();
+  });
+
+  it("rejects untested choices, duplicate behaviors, mixed pools and edited final parameters", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+    for (const [second, decision] of [
+      [trial(trend, 2), select(3)], [trial(anchor, 2), select(1)],
+      [trial({ ...trend, equitySession: "regular_only" }, 2), select(1)],
+      [trial(trend, 2, TRACKED_POOLS[4].address), select(1)], [trial(trend, 2), select(2, { overrides: { blueprint: anchor } })],
+    ]) {
+      vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValueOnce(trial(anchor, 1))
+        .mockResolvedValueOnce(second).mockResolvedValueOnce(decision));
+      await expect(runStrategist({ mode: "live" }, store)).rejects.toMatchObject({ code: "invalid_response" });
+    }
+    expect(store.readStrategistDossier()).toBeNull();
+  });
+
+  it("keeps the comparison when the agent abstains and scores no other candidates", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValueOnce(trial(anchor, 1))
+      .mockResolvedValueOnce(trial(trend, 2)).mockResolvedValueOnce(select(0)));
+    const dossier = await runStrategist({ mode: "live", poolAddress: address }, store);
+    expect(dossier.research?.selectedTrialId).toBe(0);
+    expect(dossier.research?.trials).toHaveLength(2);
+    expect(dossier.proposals).toEqual([]);
+    expect(dossier.portfolio).toEqual([]);
   });
 
   it("recomputes approved proposals, binds scorecard hashes, invalidates on owner edits, and never builds transactions", async () => {
@@ -216,7 +276,7 @@ describe("strategist dossier application", () => {
     }, store);
     expect(profile.strategyProfiles?.[address]).toMatchObject({
       proposalId, ownerPolicySha256: approvedScorecard.ownerPolicySha256,
-      scorecardSha256: approvedScorecard.scorecardSha256, overrides: { minRebalanceIntervalSec: 172_800 },
+      scorecardSha256: approvedScorecard.scorecardSha256, overrides: { blueprint: { entry: "immediate", range: "trend", recenter: "confirmed" } },
     });
     expect(store.readPolicy()).toEqual(profile);
 
@@ -238,7 +298,7 @@ describe("strategist dossier application", () => {
   });
 
   it("rejects insufficient, forged and stale proposals", async () => {
-    await expect(applyVerifiedProposal({ poolAddress: TRACKED_POOLS[10].address, proposalId }, store))
+    await expect(applyVerifiedProposal({ poolAddress: TRACKED_POOLS[7].address, proposalId }, store))
       .rejects.toThrow(/Only approved/);
     await expect(applyVerifiedProposal({ poolAddress: address, proposalId }, store))
       .rejects.toThrow(/Only approved/);

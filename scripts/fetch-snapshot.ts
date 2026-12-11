@@ -58,7 +58,7 @@ type MeteoraConfig = Awaited<ReturnType<typeof fetchMeteoraPool>> | SourceResult
   address: string;
   tickSpacing: number;
   feeConfig: Awaited<ReturnType<DlmmProClient["state"]["fetchPool"]>>["feeConfig"];
-  classicApiStatus: 404;
+  classicApiStatus?: 404;
 }>;
 
 export interface SnapshotPool {

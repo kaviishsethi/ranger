@@ -1,5 +1,5 @@
 import { PublicKey } from "@solana/web3.js";
-import { TRACKED_POOLS } from "@/lib/pools";
+import { getPoolsByCategory } from "@/lib/pools";
 import { apiResponse } from "@/server/api";
 import { screenPoolsByMint, screenTrackedPoolsFromSnapshot } from "@/server/pool-screener";
 import { RuntimeInputError, runtimeStore } from "@/server/runtime-store";
@@ -11,7 +11,7 @@ export const GET = (request: Request) => apiResponse(async () => {
   const scope = searchParams.get("scope") ?? "mint";
   if (scope === "tracked") return { screening: screenTrackedPoolsFromSnapshot(undefined, runtimeStore.readPolicy()) };
   if (scope !== "mint") throw new RuntimeInputError("Invalid discovery scope.");
-  const token = searchParams.get("mint") ?? TRACKED_POOLS[0].tokenX.address;
+  const token = searchParams.get("mint") ?? getPoolsByCategory("tokenized_stock")[0].tokenX.address;
   let mint: string;
   try {
     mint = new PublicKey(token).toBase58();

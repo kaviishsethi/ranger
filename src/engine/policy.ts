@@ -1,4 +1,5 @@
-import { TRACKED_POOLS } from "../lib/pools";
+import { EQUITY_RULES, STRATEGY_RULES, type StrategyBlueprint } from "../lib/types";
+import { getPoolByAddress, TRACKED_POOLS } from "../lib/pools";
 import { POLICY_BOUNDS } from "../lib/policy-bounds";
 import type { PolicyConfig, PoolDescriptor, PoolPolicyOverrides, RunMode, StrategyProfileId } from "../lib/types";
 
@@ -11,7 +12,22 @@ export const NUMERIC_POOL_OVERRIDE_FIELDS = [
 
 export class PolicyOverrideError extends Error {}
 
-export function validatePoolOverrides(overrides: unknown, ownerPolicy: PolicyConfig): PoolPolicyOverrides {
+function validateBlueprint(value: unknown, address?: string): StrategyBlueprint {
+  const equity = value != null && Object.hasOwn(value, "equitySession");
+  if (equity && address !== undefined && getPoolByAddress(address)?.assetClass !== "tokenized_stock") {
+    throw new PolicyOverrideError("Equity session rules require a tracked tokenized stock");
+  }
+  const rules: [string, readonly string[]][] = Object.entries(equity ? EQUITY_RULES : STRATEGY_RULES);
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== rules.length ||
+      !rules.every(([key, choices]) => Object.hasOwn(value, key) &&
+        choices.some((choice) => choice === (value as Record<string, unknown>)[key]))) {
+    throw new PolicyOverrideError("Invalid strategy blueprint");
+  }
+  const { entry, range, recenter, equitySession } = value as StrategyBlueprint;
+  return equity ? { entry, range, recenter, equitySession } : { entry, range, recenter };
+}
+
+export function validatePoolOverrides(overrides: unknown, ownerPolicy: PolicyConfig, poolAddress?: string): PoolPolicyOverrides {
   if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) {
     throw new PolicyOverrideError("Pool overrides must be an object");
   }
@@ -25,6 +41,8 @@ export function validatePoolOverrides(overrides: unknown, ownerPolicy: PolicyCon
         throw new PolicyOverrideError(`${field} must be ${integer ? "an integer" : "a number"} between ${min} and ${max}`);
       }
       valid[field] = value;
+    } else if (key === "blueprint") {
+      valid.blueprint = validateBlueprint(value, poolAddress);
     } else if (key === "droughtExitMode" && (value === "sell_to_usdc" || value === "exit_cost_aware")) {
       valid.droughtExitMode = value;
     } else if (key === "enforceExitCapacity" && typeof value === "boolean") {
@@ -56,7 +74,7 @@ export function resolveEffectivePolicy(policy: PolicyConfig, poolAddress: string
   if (!profile) return policy;
   const { strategyProfiles: _profiles, ...owner } = policy;
   void _profiles;
-  return { ...owner, ...validatePoolOverrides(profile.overrides, owner) };
+  return { ...owner, ...validatePoolOverrides(profile.overrides, owner, poolAddress) };
 }
 
 /** Owner policy. Every engine decision reads its limits from here. */

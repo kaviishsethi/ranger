@@ -4,6 +4,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import clsx from "clsx";
 import { RotateCw, X } from "lucide-react";
 import { useRef, useState } from "react";
+import { TRACKED_POOLS } from "@/lib/pools";
 import { pct, usd, usdCompact, utc } from "@/lib/format";
 import { markOpener, returnFocus } from "./slide-over";
 import type { ScreenedPool } from "./types";
@@ -11,12 +12,11 @@ import { buttonClass, CoinGeckoCredit, fetchJson, fieldClass, FigureLabel, Segme
 
 const TRACKED_KEY = "__tracked__";
 
-// Quick picks beside the mint field: full tracked screening plus one crypto venue and two tokenized stocks.
+const stockMints = new Map(TRACKED_POOLS.filter((pool) => pool.category === "tokenized_stock")
+  .map(({ tokenX }) => [tokenX.address, tokenX.symbol]));
 const presets = [
+  ...Array.from(stockMints, ([mint, symbol]) => ({ mint, symbol })),
   { symbol: "Tracked", mint: TRACKED_KEY },
-  { symbol: "SOL", mint: "So11111111111111111111111111111111111111112" },
-  { symbol: "NVDAx", mint: "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh" },
-  { symbol: "TSLAx", mint: "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB" },
 ];
 
 interface ScreeningPayload {
@@ -61,9 +61,9 @@ const flagText: Record<string, string> = {
 };
 
 const fallbackCopy: Record<string, string> = {
-  coingecko_key_missing: "No CoinGecko API key configured; showing deterministic screening from the committed snapshot.",
-  live_discovery_unavailable: "Live CoinGecko lookup unavailable; showing deterministic screening from the committed snapshot.",
-  live_enrichment_unavailable: "Live Meteora enrichment timed out; showing deterministic screening from the committed snapshot.",
+  coingecko_key_missing: "Live lookup needs a CoinGecko API key.",
+  live_discovery_unavailable: "CoinGecko is unavailable.",
+  live_enrichment_unavailable: "Meteora timed out.",
 };
 
 function toRows(payload: DiscoverPayload): Row[] {
@@ -107,16 +107,16 @@ function QueryTitle({ query }: { query: string }) {
   if (query === TRACKED_KEY) {
     return (
       <div className="flex min-w-0 flex-col gap-0.5">
-        <h3 className="m-0 font-display text-[21px] leading-[1.2] font-semibold text-ink">Tracked Meteora pool screening</h3>
-        <p className="m-0 text-[13px] text-muted">Ranked by trailing 30-day base fee/LVR, exit capacity at 100 bps, candle coverage and risk flags.</p>
+        <h3 className="m-0 text-[21px] leading-[1.2] font-semibold text-ink">Tracked pools</h3>
+        <p className="m-0 text-[13px] text-muted">Ranked using 30 days of saved data on fees, exit capacity and risk.</p>
       </div>
     );
   }
   const symbol = symbolFor(query);
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
-      <h3 className="m-0 font-display text-[21px] leading-[1.2] font-semibold text-ink">{symbol ? `Pools for ${symbol}` : "Pools for this mint"}</h3>
-      <p className="m-0 font-mono text-[12.5px] break-all text-muted">{query}</p>
+      <h3 className="m-0 text-[21px] leading-[1.2] font-semibold text-ink">{symbol ? `Pools for ${symbol}` : "Pools for this mint"}</h3>
+      <p className="m-0 font-mono text-[12px] break-all text-muted">{query}</p>
     </div>
   );
 }
@@ -173,16 +173,18 @@ export function ComparePoolsDialog() {
 
   return (
     <Dialog.Root onOpenChange={onOpenChange}>
-      <Dialog.Trigger className={buttonClass.secondary} onClick={(event) => markOpener(event.currentTarget)}>Discover pools</Dialog.Trigger>
+      <Dialog.Trigger className={buttonClass.secondary} onClick={(event) => markOpener(event.currentTarget)}>
+        Compare pools
+      </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-40 bg-[rgba(38,27,18,0.28)] transition-opacity duration-200 ease-calm data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-40 bg-[rgba(8,32,25,0.32)] transition-opacity duration-200 ease-calm data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <Dialog.Viewport className="fixed inset-0 z-50 flex items-end justify-center p-3 sm:items-center sm:p-6">
-          <Dialog.Popup finalFocus={() => returnFocus()} className="plate-framed flex max-h-[min(820px,calc(100dvh-24px))] w-full max-w-[840px] flex-col overflow-hidden outline-none transition-[opacity,translate] duration-200 ease-calm data-ending-style:translate-y-[4px] data-ending-style:opacity-0 data-starting-style:translate-y-[4px] data-starting-style:opacity-0">
+          <Dialog.Popup finalFocus={() => returnFocus()} className="surface flex max-h-[min(820px,calc(100dvh-24px))] w-full max-w-[840px] flex-col overflow-y-auto outline-none transition-[opacity,translate] duration-200 ease-calm data-ending-style:translate-y-[4px] data-ending-style:opacity-0 data-starting-style:translate-y-[4px] data-starting-style:opacity-0">
             <div className="flex items-start justify-between gap-4 border-b border-line-strong px-5 pt-5 pb-4 sm:px-7">
               <div className="flex flex-col gap-1">
-                <Dialog.Title className="m-0 font-display text-[28px] leading-[1.1] font-semibold text-ink">Discover and screen pools</Dialog.Title>
-                <Dialog.Description className="m-0 text-[14.5px] text-ink-soft">
-                  Rank Meteora DLMM and DLMM Pro pools by fee yield, exit capacity, telemetry support and risk flags, alongside cross-DEX liquidity.
+                <Dialog.Title className="m-0 text-[28px] leading-[1.1] font-semibold text-ink">Compare pools</Dialog.Title>
+                <Dialog.Description className="m-0 text-[14px] text-ink-soft">
+                  Compare fees and risk by token. Looking up a pool here won’t add it to Ranger’s checks.
                 </Dialog.Description>
               </div>
               <Dialog.Close aria-label="Close" className={buttonClass.icon}>
@@ -214,7 +216,7 @@ export function ComparePoolsDialog() {
                     disabled={state.status === "loading" || !mint.trim()}
                     aria-busy={state.status === "loading" || undefined}
                   >
-                    {state.status === "loading" ? "Screening…" : "Screen"}
+                    Search
                   </button>
                 </form>
                 <Segmented
@@ -224,31 +226,30 @@ export function ComparePoolsDialog() {
                   options={presets.map((p) => ({ value: p.mint, label: p.symbol }))}
                 />
               </div>
-              <p id="compare-hint" className="m-0 text-[13.5px] leading-[1.45] text-ink-soft">
-                Pick Tracked for the full 11-pool screening ledger offline, or screen any Solana mint live via CoinGecko and Meteora.
+              <p id="compare-hint" className="m-0 text-[13px] leading-[1.45] text-ink-soft">
+                Choose Tracked to compare the saved pool data.
               </p>
             </div>
 
             <div
               id="compare-status"
               aria-live="polite"
-              className={clsx(state.status !== "idle" && "scroll-quiet flex-1 overflow-y-auto border-t border-line-strong px-5 py-4 sm:px-7")}
+              className={clsx(state.status !== "idle" && "scroll-quiet shrink-0 border-t sm:flex-1 sm:overflow-y-auto border-line-strong px-5 py-4 sm:px-7")}
             >
               {state.status !== "idle" && <QueryTitle query={state.query} />}
               {state.status === "invalid" && (
-                <p className="m-0 mt-3 text-[14.5px] leading-[1.5] text-ink">
+                <p className="m-0 mt-3 text-[14px] leading-[1.5] text-ink">
                   That isn’t a Solana mint address. <span className="text-ink-soft">Mints are 32 to 44 base58 characters, like the presets above.</span>
                 </p>
               )}
               {state.status === "loading" && (
                 <div className="mt-3 flex flex-col gap-3">
                   <div className="progress-line" role="progressbar" aria-label="Screening pools" />
-                  <p className="m-0 text-[14.5px] text-ink-soft">Fetching CoinGecko markets and Meteora pool configs…</p>
                 </div>
               )}
               {state.status === "error" && (
                 <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                  <p className="m-0 min-w-0 text-[14.5px] leading-[1.5] text-ink">
+                  <p className="m-0 min-w-0 text-[14px] leading-[1.5] text-ink">
                     Couldn’t screen these pools. <span className="text-ink-soft">{state.error}</span>
                   </p>
                   <button type="button" className={clsx(buttonClass.secondary, "gap-1.5")} onClick={() => void compare(state.query)}>
@@ -257,10 +258,10 @@ export function ComparePoolsDialog() {
                   </button>
                 </div>
               )}
-              {state.status === "done" && screening && (
+              {state.status === "done" && screening && state.query !== TRACKED_KEY && (
                 <div className="mt-4 flex flex-wrap items-center gap-2 text-[13px] text-ink-soft">
                   <Tag tone={screening.mode === "live" ? "sage" : "plain"}>
-                    {screening.mode === "live" ? "Live CoinGecko + Meteora" : "Snapshot fallback"}
+                    {screening.mode === "live" ? "Live CoinGecko + Meteora" : "Saved data"}
                   </Tag>
                   {screening.fallbackReason && (
                     <span>{fallbackCopy[screening.fallbackReason] ?? screening.fallbackReason}</span>
@@ -268,9 +269,9 @@ export function ComparePoolsDialog() {
                 </div>
               )}
               {state.status === "done" && rows.length === 0 && screenedPools.length === 0 && (
-                <p className="m-0 mt-3 text-[14.5px] leading-[1.5] text-ink">
+                <p className="m-0 mt-3 text-[14px] leading-[1.5] text-ink">
                   {screening?.mode === "snapshot"
-                    ? <>This mint is not in the 11-pool offline snapshot. <span className="text-ink-soft">Try Tracked, SOL, NVDAx, TSLAx, or configure COINGECKO_API_KEY for live lookup.</span></>
+                    ? <>This mint is not in the 11-pool offline snapshot. <span className="text-ink-soft">Choose Tracked or configure COINGECKO_API_KEY for live lookup.</span></>
                     : <>No Solana pools list this token on CoinGecko yet. <span className="text-ink-soft">Check the mint, or try a preset.</span></>}
                 </p>
               )}
@@ -279,14 +280,13 @@ export function ComparePoolsDialog() {
 
                   {screenedPools.length > 0 && (
                     <div className="flex flex-col gap-2">
-                      <FigureLabel>Meteora candidate screening ({screenedPools.length})</FigureLabel>
                       <div
                         role="region"
                         aria-label="Meteora pool screening scores"
                         tabIndex={0}
                         className="scroll-quiet -mx-1 overflow-x-auto px-1 focus-visible:-outline-offset-2"
                       >
-                        <table className="num w-full min-w-[680px] border-collapse text-[13.5px]">
+                        <table className="num w-full min-w-[680px] border-collapse text-[13px]">
                           <thead>
                             <tr className="border-b border-line-strong text-left text-[12px] tracking-[0.06em] text-muted uppercase">
                               <th className="py-2 pr-3 font-semibold">Pool</th>
@@ -316,7 +316,7 @@ export function ComparePoolsDialog() {
                                   <td className="py-2.5 pr-3 text-right text-ink">{pool.feeToLvrRatio === null ? "—" : `${pool.feeToLvrRatio.toFixed(2)}×`}</td>
                                   <td className="py-2.5 pr-3 text-right text-ink">{usdCompact(pool.exitCapacityUsd)}</td>
                                   <td className="py-2.5 pr-3 text-right text-ink">{pool.recommendedCapitalUsd > 0 ? usd(pool.recommendedCapitalUsd, { whole: true }) : "$0"}</td>
-                                  <td className="py-2.5 text-[12.5px] text-ink-soft">
+                                  <td className="py-2.5 text-[12px] text-ink-soft">
                                     {pool.flags.length ? pool.flags.slice(0, 3).map((f) => flagText[f] ?? f).join(", ") : "None"}
                                   </td>
                                 </tr>
@@ -355,7 +355,7 @@ export function ComparePoolsDialog() {
                                 <td className="py-2.5 pr-3 text-ink">{r.name}</td>
                                 <td className="py-2.5 pr-3">
                                   <span className={clsx("inline-flex items-center gap-2", r.meteora ? "font-semibold text-ink" : "text-ink-soft")}>
-                                    <i aria-hidden className={clsx("size-[7px] rounded-full", r.meteora ? "bg-accent" : "bg-track")} />
+                                    <i aria-hidden className={clsx("size-[7px] rounded-full", r.meteora ? "bg-accent" : "bg-muted")} />
                                     {dexName(r.dex)}
                                   </span>
                                 </td>
@@ -374,7 +374,7 @@ export function ComparePoolsDialog() {
                       <p className="m-0 font-mono text-[12px] break-all text-muted select-all">{state.data.endpoint}</p>
                     )}
                     {(state.data.fetchedAt ?? screening?.asOf) && (
-                      <p className="num m-0 text-[12.5px] text-muted">
+                      <p className="num m-0 text-[12px] text-muted">
                         Data as of {utc(Date.parse(state.data.fetchedAt ?? screening!.asOf) / 1000)}
                       </p>
                     )}
@@ -396,8 +396,8 @@ function Share({ label, rows, total, className }: { label: string; rows: Row[]; 
   return (
     <div className={clsx("px-1 py-3 sm:px-4", className, label === "Other venues" && "pl-4")}>
       <FigureLabel>{label} · {rows.length} {rows.length === 1 ? "pool" : "pools"}</FigureLabel>
-      <div className="num mt-1 font-serif text-[24px] font-medium text-ink">{usdCompact(liquidity)}</div>
-      <div className="num text-[13.5px] text-ink-soft">
+      <div className="num mt-1 text-[24px] font-medium text-ink">{usdCompact(liquidity)}</div>
+      <div className="num text-[13px] text-ink-soft">
         {total > 0 ? `${((100 * liquidity) / total).toFixed(1)}% of listed liquidity` : "—"} · {usdCompact(volume)} 24h
       </div>
     </div>

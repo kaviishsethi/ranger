@@ -1,12 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Ranger</title>
-  <!-- Light surfaces only (paper #F4F1EA or white), whatever the OS theme. Colors are
-       presentation attributes, so inlined page CSS on .ink / .accent overrides them
-       without a global <style> leaking into the page. -->
-  <!-- range brackets, staggered: upper rail left-aligned with a downward return,
-       lower rail right-aligned with an upward return -->
-  <path class="ink" color="#15202B" fill="currentColor" d="M12 8h32v4h-28v12h-4zM48 40h4v16h-32v-4h28z"/>
-  <!-- watch line: one dash outside each bracket (market closed), solid inside with
-       a single step on the 28..36 axis (the gap at the open, and the recenter) -->
-  <path class="accent" color="#A44908" fill="currentColor" d="M4 36h4v8h-4zM12 36h16v-16h24v8h-16v16h-24zM56 20h4v8h-4z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <path fill="#087556" d="M2 34 17 5a3.4 3.4 0 0 1 6 0l4.6 9h-8L9.4 34z"/>
+  <path fill="#103c32" d="m13 34 8.8-17H29l9 17h-8l-4.7-9-4.6 9z"/>
 </svg>

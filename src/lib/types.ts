@@ -110,10 +110,27 @@ export interface BasePolicyConfig {
 export type DroughtExitMode = "sell_to_usdc" | "exit_cost_aware";
 export type StrategyProfileId = "liquid_major" | "anchored_rwa" | "thin_route" | "unproven";
 
+export const STRATEGY_RULES = {
+  entry: ["immediate", "recovery"],
+  range: ["centered", "trend", "reversion"],
+  recenter: ["breakout", "confirmed", "anchor"],
+} as const;
+
+export const EQUITY_RULES = {
+  ...STRATEGY_RULES,
+  range: [...STRATEGY_RULES.range, "reference"],
+  equitySession: ["regular_only", "confirmed_post"],
+} as const;
+
+export type StrategyBlueprint = {
+  [K in keyof typeof STRATEGY_RULES]: typeof EQUITY_RULES[K][number]
+} & { equitySession?: typeof EQUITY_RULES.equitySession[number] };
+
 export interface PoolPolicyOverrides extends Partial<Pick<BasePolicyConfig,
   "maxCapitalPerPoolUsd" | "minRebalanceIntervalSec" | "maxSwapCostBps" | "volatilityLookbackHours" |
   "rangeSigmaMultiplier" | "minHalfWidthPct" | "maxHalfWidthPct" | "maxClosedSpreadPct" | "minDailyVolumeUsd"
 >> {
+  blueprint?: StrategyBlueprint;
   maxExitCostBps?: number;
   droughtExitMode?: DroughtExitMode;
   enforceExitCapacity?: boolean;
@@ -131,7 +148,7 @@ export interface ApprovedStrategyProfile {
 }
 
 export interface PolicyConfig extends BasePolicyConfig, Pick<PoolPolicyOverrides,
-  "maxExitCostBps" | "droughtExitMode" | "enforceExitCapacity"
+  "blueprint" | "maxExitCostBps" | "droughtExitMode" | "enforceExitCapacity"
 > {
   strategyProfiles?: Record<string, ApprovedStrategyProfile>;
 }
@@ -141,7 +158,7 @@ export interface PolicyConfig extends BasePolicyConfig, Pick<PoolPolicyOverrides
  * `allowedPoolsAdd` / `allowedPoolsRemove` change single pools against the latest stored list, so two operators
  * toggling different pools never undo each other.
  */
-export type PolicyPatch = Partial<Omit<PolicyConfig, "strategyProfiles">> & {
+export type PolicyPatch = Partial<Omit<PolicyConfig, "strategyProfiles" | "blueprint">> & {
   allowedPoolsAdd?: string[];
   allowedPoolsRemove?: string[];
   removeStrategyProfiles?: string[];
@@ -157,7 +174,7 @@ export interface PositionState {
 }
 
 export type AgentActionKind =
-  | "open" | "hold" | "recenter" | "widen_pre_close" | "park_weekend"
+  | "open" | "hold" | "recenter" | "widen_pre_close" | "park_weekend" | "park_session"
   | "reenter_open" | "exit_danger" | "skip_policy" | "close";
 
 export type AgentAction =
@@ -170,7 +187,7 @@ export type AgentAction =
     upperPrice: number;
     capitalUsd: number;
   }
-  | { kind: "park_weekend" | "exit_danger" | "close"; capitalUsd: number };
+  | { kind: "park_weekend" | "park_session" | "exit_danger" | "close"; capitalUsd: number };
 
 export interface EvidenceItem extends SourceProvenance {
   source: "coingecko" | "meteora" | "yahoo_finance" | "pyth" | "jupiter";

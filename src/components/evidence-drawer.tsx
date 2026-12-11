@@ -26,7 +26,7 @@ export function EvidenceDrawer({ receipt, poolName, onClose, fallbackFocus }: {
       open={receipt !== null}
       onOpenChange={(open) => { if (!open && r) onClose(r.source); }}
       fallbackFocus={fallbackFocus}
-      title={poolName || "Receipt"}
+      title={poolName || "Decision"}
       subtitle={r ? (
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <ActionBadge kind={r.action.kind} />
@@ -44,7 +44,7 @@ export function EvidenceDrawer({ receipt, poolName, onClose, fallbackFocus }: {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-3 border-t border-line-strong pt-6 first:border-t-0 first:pt-0">
-      <h3 className="m-0 font-display text-[22px] leading-[1.18] font-semibold text-ink">{title}</h3>
+      <h3 className="m-0 text-[22px] leading-[1.18] font-semibold text-ink">{title}</h3>
       {children}
     </section>
   );
@@ -54,7 +54,7 @@ function Rows({ rows }: { rows: [string, ReactNode][] }) {
   return (
     <dl className="m-0 flex flex-col border-y border-line">
       {rows.map(([label, value]) => (
-        <div key={label} className="grid grid-cols-[minmax(0,150px)_1fr] gap-3 border-t border-line py-2.5 text-[14.5px] first:border-t-0">
+        <div key={label} className="grid grid-cols-[minmax(0,150px)_1fr] gap-3 border-t border-line py-2.5 text-[14px] first:border-t-0">
           <dt className="text-ink-soft">{label}</dt>
           <dd className="num m-0 min-w-0 break-words text-ink">{value}</dd>
         </div>
@@ -111,7 +111,7 @@ function EvidenceEntry({ items }: { items: Evidence[] }) {
   const [first] = items;
   return (
     <details className="group border-t border-line first:border-t-0">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-2.5 text-[14.5px] transition-colors duration-200 ease-calm hover:bg-wash focus-visible:-outline-offset-2">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-2.5 text-[14px] transition-colors duration-200 ease-calm hover:bg-wash focus-visible:-outline-offset-2">
         <span className="flex min-w-0 items-center gap-2.5">
           <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-soft transition-transform duration-200 ease-calm group-open:rotate-90" />
           <span className="font-semibold text-ink">
@@ -140,7 +140,7 @@ function EvidenceEntry({ items }: { items: Evidence[] }) {
               })}
             </dl>
             <details className="group/raw border-t border-line">
-              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-[13.5px] font-semibold text-link transition-colors duration-200 hover:text-link-hover sm:min-h-9">
+              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-[13px] font-semibold text-link transition-colors duration-200 hover:text-link-hover sm:min-h-9">
                 <ChevronRight aria-hidden className="size-3.5 transition-transform duration-200 group-open/raw:rotate-90" />
                 Endpoint and raw values
               </summary>
@@ -169,25 +169,25 @@ function EvidenceBody({ receipt: r, onBack }: { receipt: Receipt; onBack: () => 
       ["Bins & width", `${binSpan(action.lowerBinId, action.upperBinId)} · ±${halfWidthPctOf(action.lowerPrice, action.upperPrice).toFixed(1)}%`],
     );
   } else if ("capitalUsd" in action) {
-    metrics.push(["Capital withdrawn", usd(action.capitalUsd)]);
+    metrics.push([r.source === "runtime" ? "Proposed withdrawal" : "Capital withdrawn", usd(action.capitalUsd)]);
   }
-  metrics.push(["Equity after step", usd(r.equityUsd)]);
+  metrics.push(["Estimated equity", usd(r.equityUsd)]);
 
   return (
     <div className="flex flex-col gap-7">
       {r.source === "replay" && (
-        <div className="-mb-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-[6px] border border-line-strong bg-sage-wash px-4 py-3">
+        <div className="-mb-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-[10px] border border-line-strong bg-sage-wash px-4 py-3">
           <p className="m-0 min-w-0 flex-1 basis-[22ch] text-[14px] leading-[1.45] text-ink">
-            From the Scorecard’s historical backtest, not the live mainnet ledger.
+            Simulated using historical pool data.
           </p>
           <button type="button" className={clsx(buttonClass.secondary, "gap-1.5")} onClick={onBack}>
             <ArrowLeft aria-hidden className="size-4" />
-            Back to Scorecard
+            Back to backtests
           </button>
         </div>
       )}
 
-      <Section title="Decision">
+      <Section title={r.source === "runtime" ? "Proposed action" : "Decision"}>
         <p className="m-0 max-w-[62ch] text-[16px] leading-[1.55] text-ink">{prettyReason(r.reason)}</p>
         <Rows rows={metrics} />
         {ranged && (
@@ -227,8 +227,8 @@ function EvidenceBody({ receipt: r, onBack }: { receipt: Receipt; onBack: () => 
 
       <MemoSection memo={r.memo} txHash={r.txHash} />
 
-      <p className="m-0 border-t border-line pt-4 text-[12.5px] leading-[1.5] text-muted">
-        Receipt ID <span className="font-mono break-all text-ink-soft select-all">{r.id}</span>
+      <p className="m-0 border-t border-line pt-4 text-[12px] leading-[1.5] text-muted">
+        Decision ID <span className="font-mono break-all text-ink-soft select-all">{r.id}</span>
       </p>
     </div>
   );
@@ -239,7 +239,7 @@ type Proposal = NonNullable<Extract<Receipt, { source: "runtime" }>["proposal"]>
 const proposalStatus: Record<Proposal["status"], { label: string; tone: Tone }> = {
   unsigned: { label: "Ready for the owner wallet to sign", tone: "sage" },
   incomplete: { label: "Incomplete", tone: "hollow" },
-  memo_only: { label: "Receipt memo only", tone: "neutral" },
+  memo_only: { label: "Memo only", tone: "neutral" },
 };
 
 const legName: Record<Proposal["transactions"][number]["kind"], string> = { meteora: "Meteora", jupiter: "Jupiter", memo: "Memo" };
@@ -257,8 +257,8 @@ function ProposalSection({ proposal }: { proposal: Proposal }) {
     <Section title={count ? `Solana transactions · ${count}` : "Solana transactions"}>
       <StatusDot tone={status.tone} colored={status.tone === "sage"}>{status.label}</StatusDot>
       {proposal.message && (
-        <p className="m-0 max-w-[62ch] rounded-[6px] border border-line bg-wash px-3.5 py-2.5 text-[14px] leading-[1.5] text-ink-soft">
-          {proposal.message}
+        <p className="m-0 max-w-[62ch] rounded-[10px] border border-line bg-wash px-3.5 py-2.5 text-[14px] leading-[1.5] text-ink-soft">
+          {proposal.message.replace("receipt memos", "memos")}
         </p>
       )}
       {count > 0 && <ol className="m-0 flex list-none flex-col border-y border-line p-0">
@@ -268,7 +268,7 @@ function ProposalSection({ proposal }: { proposal: Proposal }) {
             <li key={i} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-t border-line py-3 first:border-t-0">
               <div className="flex min-w-0 flex-1 basis-[24ch] flex-col gap-1">
                 <span className="flex flex-wrap items-center gap-2">
-                  <span className="num font-mono text-[12.5px] text-muted">{i + 1}.</span>
+                  <span className="num font-mono text-[12px] text-muted">{i + 1}.</span>
                   <span className="text-[15px] font-semibold text-ink">{legName[tx.kind]}</span>
                   <Tag tone={signed ? "plain" : "amber"}>{signed ? "Signed" : "Unsigned"}</Tag>
                 </span>
@@ -349,9 +349,9 @@ function MemoSection({ memo, txHash }: { memo: string; txHash?: string }) {
   const parsed = state.result?.parsed;
   const onchain = state.result?.onchain;
   return (
-    <Section title="SPL Memo receipt">
+    <Section title="Solana memo">
       <div className="flex items-start justify-between gap-3 border-y border-line py-3">
-        <code className="min-w-0 flex-1 py-1.5 font-mono text-[12.5px] leading-[1.55] break-all text-ink select-all">{memo}</code>
+        <code className="min-w-0 flex-1 py-1.5 font-mono text-[12px] leading-[1.55] break-all text-ink select-all">{memo}</code>
         <CopyButton text={memo} label="Copy memo" compact>Copy</CopyButton>
       </div>
       <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); void verify(); }}>
@@ -363,7 +363,7 @@ function MemoSection({ memo, txHash }: { memo: string; txHash?: string }) {
           placeholder="Transaction signature (optional)"
           spellCheck={false}
           autoComplete="off"
-          className={clsx(fieldClass, "flex-1 font-mono text-[12.5px] placeholder:font-sans placeholder:text-[14.5px]")}
+          className={clsx(fieldClass, "flex-1 font-mono text-[12px] placeholder:font-sans placeholder:text-[14px]")}
         />
         <button
           type="submit"
@@ -390,7 +390,7 @@ function MemoSection({ memo, txHash }: { memo: string; txHash?: string }) {
               ["Timestamp", <span key="t" className="font-mono text-[13px]">{utc(parsed.ts)}</span>],
               ["Bins", parsed.range ? binSpan(parsed.range.lowerBinId, parsed.range.upperBinId) : "—"],
               ["Rule", parsed.code],
-              ["Receipt hash", parsed.sha8 ? <span key="h" className="font-mono text-[13px]">{parsed.sha8}</span> : "— (backtest memo, not hashed)"],
+              ["Decision hash", parsed.sha8 ? <span key="h" className="font-mono text-[13px]">{parsed.sha8}</span> : "— (backtest memo, not hashed)"],
               ...(onchain ? [
                 ["Transaction", onchain.found ? `found · slot ${onchain.slot ?? "—"}` : "not found"] as [string, ReactNode],
                 ["Memos onchain", onchain.memos.length ? <span key="m" className="font-mono text-[12px] break-all">{onchain.memos.join("\n")}</span> : "none"] as [string, ReactNode],

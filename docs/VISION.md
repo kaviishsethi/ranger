@@ -1,10 +1,9 @@
 # Ranger: vision and path
 
-Updated December 10, 2026. The product keeps its original name **Ranger** (briefly explored under the candidate name Stillwatch; the folder, brand config, and memo prefix all use `ranger`). Name, mark and colors are in [BRAND.md](BRAND.md). This file is the source of truth for what we are building
+Updated December 11, 2026. The product keeps its original name **Ranger** (briefly explored under the candidate name Stillwatch; the folder, brand config, and memo prefix all use `ranger`). Name, mark and colors are in [BRAND.md](BRAND.md). This file is the source of truth for what we are building
 and why. Change it when a decision changes.
 
-> **One line:** an agent that keeps your Meteora liquidity in range, including tokenized-stock pools that trade while
-> Wall Street sleeps.
+> Ranger compares ways to manage tokenized equity liquidity on Meteora when the underlying stock market closes.
 
 ## 1. The goal
 
@@ -29,17 +28,19 @@ Win the **AI Agents** track of
 
 ## 3. What we build
 
-An autonomous agent that manages Meteora DLMM positions, for crypto pairs and tokenized-stock pairs.
+Ranger focuses on tokenized equities. Its research starts with NVDAx, TSLAx and AMZNx. The offline suite also checks depleted CRCLx liquidity. Crypto pools remain available for explicit research, monitoring and replay.
 
 - **Recenter and resize.** It sets the range from realized volatility and how much liquidity sits in the pool's bins, and moves it when the price drifts out.
-- **Market-hours awareness for stock pools.** Before the reference market closes, it widens or steps out. It tracks the premium or discount to the reference price while the market is shut, and recenters on the real price at the open.
+- **Market-hours awareness for stock pools.** Compare a pre-close withdrawal with holding existing liquidity through confirmed post-market trading. Both strategies require fresh regular-session prices to enter and preserve weekend and danger exits. Withdrawing leaves the owner exposed to both tokens.
 - **Exit on danger.** If large liquidity leaves the pool (CoinGecko liquidity events), the premium breaks a set limit, or the price sources disagree, it pulls the position.
 - **Policy, set by the owner:** which pools, the most capital per pool, how often it may rebalance, and the most it may lose to swap costs per rebalance.
-- **AI Strategist & Pool Discovery.** A provider-agnostic LLM strategist layer (`src/server/strategist.ts`, `src/server/strategist-llm.ts`) screens Meteora pools via CoinGecko + Meteora telemetry, inspects training-split regimes and mistakes audits, and nominates bounded per-pool policy overrides. Every proposal must pass chronological 60/40 walk-forward, 7-offset stability, drawdown, and depth-sensitivity verification (`src/replay/verifier.ts`) before an owner can apply it; rejected hypotheses and insufficient-sample pools are reported transparently alongside winners.
-- **Receipts.** Every action records the exact data behind it (endpoint, timestamp, values) and a one-line reason. The dashboard is a timeline of those receipts.
-- **Scorecard.** Fees earned against impermanent loss and swap costs, compared with simply holding and with a static range that is never touched, together with the verified AI Strategist dossier and pool screening rubric.
+- **AI Strategist & Pool Discovery.** The model can select an eligible stock pool and combine session rules, entry timing, range placement and breakout behavior. It can place a range toward the stock price in SOL or USDC. It must test both session choices on the same stock pool before nominating an exact trial. It can also abstain. The Backtests view keeps the training comparison and explains why a nomination passed or failed. The owner can only apply a strategy after independent chronological verification, including offset, drawdown and depth stress checks. Live checks and replay interpret the same rules. The model has no signing authority.
+- **Activity.** Every action records the exact data behind it (endpoint, timestamp, values) and a one-line reason. Activity lists those proposals in time order.
+- **Backtests.** Fees earned against impermanent loss and swap costs, compared with simply holding and with a static range that is never touched, together with the verified AI Strategist dossier and pool screening rubric.
 
-Keep the dashboard minimal: Positions, Receipts and Scorecard, nothing else. The visual direction uses the Belle Époque botanical lithograph palette extracted in `taste/mucha-nouveau/`: a botanical sage-linen mat (`#d8ddc5`), sunlit ivory ledger plates (`#faf4e6`), sepia ink (`#261b12`), burnished copper action (`#7a421a`), and antique gilt architectural framing (`#b58e54`). The mark ships as `public/logo.svg` for light contexts, `public/logo-dark.svg` for dark contexts, an adaptive `public/favicon.svg`, and inside a rosette medallion in the dashboard header. Palette and contrast are in [BRAND.md](BRAND.md#colors).
+Explore scans supported Phantom holdings by mint and screens Meteora pools for each. Visitors can also search the tokenized asset directory. For a new product, choose a simulated quantity or connect Phantom to use an available balance. Starting research selects a venue and collects its trading history. The strategist compares designs on the earlier 60% and can nominate one for independent testing on the final 40%. A verified stock reference enables market-hours rules. Otherwise the study uses pool prices. A missing provider leaves a labeled, deterministic comparison. The saved study is reproducible offline and cannot grant trading permission. A wallet connection shares the public address and grants no signing authority. The owner chooses whether to preserve exposure or maximize yield and sets a stop against the starting USD value. Checks discover pools, explain eligibility and propose allocations. Discovery alone never grants permission. If a check triggers the stop, the plan blocks new entries and proposes withdrawing liquidity to idle tokens. Token prices can still fall.
+
+Pools runs manual checks on the tracked list separately. Activity explains those decisions. Backtests keeps historical comparisons separate from the current plan.
 
 ## 4. Proving it acts reliably
 
@@ -75,8 +76,8 @@ were confirmed live on Dec 10, 2026: see §9.
   and unsigned receipt memos. `LIVE_TRADING_ENABLED=false` is the separate default until the owner enables live
   signing and configures a Privy signer and policy. [xStocks product legal overview](https://docs.xstocks.fi/docs/product-legal-overview)
 - **Reference price outside market hours (resolved).** While US equity markets are closed, the hard anchor is the
-  official last NYSE/Nasdaq regular-session close (16:00 ET, or 13:00 ET on early-close days). Pre- and post-market
-  prints, and Pyth Pro Blue Ocean overnight prices when `PYTH_API_KEY` is set, are recorded as secondary context only.
+  last completed regular-session close in the reference feed. The after-hours strategy also requires a fresh
+  post-market print after the closing boundary. Pre-market and optional Pyth overnight quotes cannot authorize entry.
 
 ## 8. Deliberately left out
 

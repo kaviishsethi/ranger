@@ -185,11 +185,11 @@ function parseIncluded(value: unknown): Record<string, unknown>[] {
     : readArray(value, "CoinGecko included resources").map((entry) => readObject(entry, "CoinGecko resource"));
 }
 
-export function fetchPoolMeta(poolAddress: string) {
+export function fetchPoolMeta(poolAddress: string, signal?: AbortSignal) {
   return get(poolPath(poolAddress), { include: "base_token,quote_token,dex" }, (body) => {
     const payload = readObject(body, "CoinGecko pool response");
     return { ...parsePool(payload.data), included: parseIncluded(payload.included) };
-  });
+  }, signal);
 }
 
 function parseOhlcv(body: unknown, currency: Currency): (OhlcvBar | TokenOhlcvBar)[] {
@@ -318,10 +318,9 @@ function parseEvents<T>(body: unknown, parse: (attributes: Record<string, unknow
 
 const chronological = (a: { ts: number }, b: { ts: number }) => a.ts - b.ts;
 
-export function fetchPoolTrades(poolAddress: string) {
+export function fetchPoolTrades(poolAddress: string, signal?: AbortSignal) {
   return get(`${poolPath(poolAddress)}/trades`, { per_page: 300 }, (body) =>
-    parseEvents(body, parseTrade).data.sort(chronological)
-  );
+    parseEvents(body, parseTrade).data.sort(chronological), signal);
 }
 
 export async function fetchPoolTradesRange(
@@ -417,7 +416,7 @@ function parseRwaAsset(value: unknown): RwaAsset {
   };
 }
 
-export function fetchRwaDetail(rwaId: string): Promise<SourceResult<RwaDetail>> {
+export function fetchRwaDetail(rwaId: string, signal?: AbortSignal): Promise<SourceResult<RwaDetail>> {
   return get(`/rwas/${encodeURIComponent(rwaId)}`, {
     tokens: true,
     tokenized_market_data: true,
@@ -429,7 +428,7 @@ export function fetchRwaDetail(rwaId: string): Promise<SourceResult<RwaDetail>> 
         ? undefined
         : readArray(asset.tokens, "CoinGecko RWA tokens").map((token) => readObject(token, "CoinGecko RWA token")),
     };
-  });
+  }, signal);
 }
 
 export function fetchRwaMarkets(assetType?: RwaAssetType) {
@@ -451,4 +450,43 @@ export function fetchCoinInsights(coinId?: string, perPage?: number): Promise<So
       };
     })
   );
+}
+
+/** Mark by contract address, independent of whichever LP venue is being screened. */
+export function fetchPortfolioMarks(mints: string[], signal?: AbortSignal) {
+  return get("/simple/token_price/solana", {
+    contract_addresses: mints.join(","), vs_currencies: "usd", include_last_updated_at: true,
+  }, (body) => {
+    const prices = readObject(body, "USD token marks");
+    return Object.fromEntries(mints.map((mint) => {
+      const row = readObject(prices[mint], "Missing token mark");
+      const price = readNumber(row.usd, "USD price");
+      const at = readNumber(row.last_updated_at, "Quote time");
+      const age = Date.now() / 1000 - at;
+      if (!(price > 0) || !Number.isSafeInteger(at) || age < -30 || age > 300) throw new Error("Stale token mark");
+      return [mint, { price, at }];
+    }));
+  }, signal);
+}
+
+// Category membership is by CoinGecko ID. A symbol is never a mint identifier.
+export function solanaPlatforms(signal: AbortSignal) {
+  return get("/coins/list", { include_platform: true }, body => {
+    const result = new Map<string, string>();
+    for (const coin of readArray(body, "Coin list")) {
+      if (isObject(coin) && typeof coin.id === "string" && isObject(coin.platforms) && typeof coin.platforms.solana === "string") {
+        result.set(coin.id, coin.platforms.solana);
+      }
+    }
+    return result;
+  }, signal);
+}
+
+export function tokenizedProducts(page: number, signal: AbortSignal) {
+  return get("/coins/markets", {
+    vs_currency: "usd", category: "tokenized-products", per_page: 250, page,
+  }, body => readArray(body, "Tokenized products").map(item => {
+    const coin = readObject(item, "Tokenized product");
+    return { id: readString(coin.id, "Coin ID"), name: readString(coin.name, "Name"), symbol: readString(coin.symbol, "Symbol") };
+  }), signal);
 }

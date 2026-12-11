@@ -5,8 +5,8 @@ import { Check, RotateCw, ShieldAlert, Sparkles } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { integer, pct, tone, usd, usdCompact, utc } from "@/lib/format";
+import { TRACKED_POOLS } from "@/lib/pools";
 import type { PoolPolicyOverrides, StrategyProfileId } from "@/lib/types";
-import { ArchCrest } from "./ornament";
 import type { PortfolioHypothesis, ScreenedPool, StrategistDossier, StrategistPayload, StrategistProposal } from "./types";
 import { buttonClass, CoinGeckoCredit, Disclosure, fetchJson, FetchError, FigureLabel, SelectChevron, selectClass, StatusDot, Tag } from "./ui";
 
@@ -48,6 +48,12 @@ const gateLabels: Record<string, string> = {
 };
 
 const hypothesisTitles: Record<string, string> = {
+  regular_only: "Regular hours only",
+  reference_range: "Stock price range",
+  confirmed_post: "Confirmed after-hours trading",
+  trend_confirmation: "Trend with confirmation",
+  recovery_reversion: "Recovery and reversal",
+  anchor: "Keep the original range",
   drought_exit_cost_aware: "Exit-cost-aware drought handling",
   drought_with_exit_capacity: "Drought handling + exit-capacity gate",
   range_sigma_3: "Widen ranges to 3σ",
@@ -59,6 +65,13 @@ const hypothesisTitles: Record<string, string> = {
 
 function formatOverrides(overrides: PoolPolicyOverrides): string[] {
   const parts: string[] = [];
+  if (overrides.blueprint) {
+    const { entry, range, recenter, equitySession } = overrides.blueprint;
+    if (equitySession) parts.push(equitySession === "regular_only" ? "Regular hours only" : "Hold after hours with price confirmation");
+    parts.push(entry === "immediate" ? "Enter when eligible" : "Wait for two rises",
+      { centered: "Centered range", trend: "Follow the 24h move", reversion: "Lean against the 24h move", reference: "Follow stock price" }[range],
+      { breakout: "Move on breakout", confirmed: "Wait for two closes", anchor: "Hold through breakouts" }[recenter]);
+  }
   if (overrides.droughtExitMode) {
     parts.push(overrides.droughtExitMode === "exit_cost_aware" ? "Drought → idle when exit cheap" : "Drought → sell to USDC");
   }
@@ -93,7 +106,7 @@ function provenanceCopy(dossier: StrategistDossier) {
   if (provenance.mode === "live_llm") {
     const model = provenance.model ?? provenance.provider ?? "LLM";
     const stats = provenance.turns !== undefined ? ` · ${provenance.turns} turns, ${provenance.toolCalls ?? 0} tool calls` : "";
-    return { badge: `Live LLM · ${model}`, detail: `Verified run ${utc(Date.parse(provenance.generatedAt) / 1000)}${stats}` };
+    return { badge: `Live LLM · ${model}`, detail: `Research run ${utc(Date.parse(provenance.generatedAt) / 1000)}${stats}` };
   }
   if (provenance.mode === "deterministic_fallback") {
     return {
@@ -119,6 +132,7 @@ export function StrategistSection({
   const [selectedPool, setSelectedPool] = useState<string>("all");
 
   const { dossier, providerStatus, activeProfiles } = strategist;
+  const [target, setTarget] = useState("");
   const activeCount = Object.keys(activeProfiles).length;
 
   async function runStrategist() {
@@ -126,13 +140,15 @@ export function StrategistSection({
     setRunning(true);
     const work = fetchJson<StrategistDossier>("/api/strategist/run", {
       method: "POST",
-      body: JSON.stringify({ mode: "auto" }),
+      body: JSON.stringify({ mode: "auto", poolAddress: target || undefined }),
     });
     toast.promise(work, {
       loading: providerStatus.configured
         ? `Running ${providerStatus.model ?? "LLM"} strategist and walk-forward verifier…`
         : "Running deterministic strategist and walk-forward verifier…",
       success: (next) => {
+        setSelectedPool("all");
+        if (next.research?.selectedTrialId === 0) return { message: "No strategy nominated", description: "Review the training comparison below." };
         const approved = next.proposals.filter((p) => p.verdict === "approved").length;
         return {
           message: `Verified ${next.proposals.length} pool scorecards · ${approved} approved`,
@@ -191,11 +207,11 @@ export function StrategistSection({
       <section aria-labelledby="strategist" className="flex flex-col gap-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
-            <h2 id="strategist" className="m-0 font-display text-[24px] leading-[1.18] font-semibold tracking-[-0.01em] text-ink sm:text-[26px]">
-              AI Strategist and walk-forward verification
+            <h2 tabIndex={-1} id="strategist" className="m-0 text-[24px] leading-[1.18] font-semibold tracking-[-0.01em] text-ink sm:text-[26px]">
+              AI Strategist
             </h2>
             <p className="m-0 max-w-[70ch] text-[15px] leading-[1.5] text-ink-soft">
-              No verified strategist dossier is loaded yet. Run deterministic verification offline or connect an LLM key to explore bounded overrides.
+              No verified strategist dossier is loaded yet. Run deterministic verification offline or connect an LLM key to compare strategy designs.
             </p>
           </div>
           <button type="button" className={buttonClass.secondary} disabled={running} onClick={() => void runStrategist()}>
@@ -208,10 +224,16 @@ export function StrategistSection({
   }
 
   const approved = dossier.proposals.filter((p) => p.verdict === "approved");
+  const live = dossier.provenance.mode === "live_llm";
+  const featured = live ? dossier.proposals.filter((p) => p.proposalId.startsWith("llm_") || p.verdict === "approved") : approved;
+  const research = dossier.research;
   const rejectedCount = dossier.proposals.filter((p) => p.verdict === "rejected").length;
   const insufficientCount = dossier.proposals.filter((p) => p.verdict === "insufficient_sample").length;
   const provenance = provenanceCopy(dossier);
   const screenedPools = dossier.screening.pools;
+  const stock = research?.stock;
+  const usdSource = screenedPools.find((p) => p.poolAddress === research?.trials[0]?.poolAddress)
+    ?.sources.find((s) => s.label === "ohlcv_usd")?.endpoint ?? stock?.poolSource;
   const filteredProposals = selectedPool === "all"
     ? dossier.proposals
     : dossier.proposals.filter((p) => p.poolAddress === selectedPool);
@@ -220,13 +242,13 @@ export function StrategistSection({
     <section aria-labelledby="strategist" className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1.5">
-          <h2 id="strategist" className="m-0 font-display text-[24px] leading-[1.18] font-semibold tracking-[-0.01em] text-ink sm:text-[26px]">
-            AI Strategist and walk-forward verification
+          <h2 tabIndex={-1} id="strategist" className="m-0 text-[24px] leading-[1.18] font-semibold tracking-[-0.01em] text-ink sm:text-[26px]">
+            AI Strategist
           </h2>
           <p className="m-0 max-w-[74ch] text-[15px] leading-[1.5] text-ink-soft">
-            Live LLM runs explore strictly on the 60% training split before independent held-out scoring. Offline runs
-            verify a fixed benchmark suite on the 60/40 split across seven start offsets, single-day jackknife, drawdown,
-            and depth-stress gates. Tightening-only owner safety limits apply to every override.
+            {providerStatus.configured
+              ? "For tokenized stocks, the agent compares withdrawing before the close with holding through confirmed after-hours trading. It uses the first 60% of history and leaves the remaining 40% for independent testing."
+              : "Offline research starts with tokenized stocks. Compare regular hours, stock price ranges and after-hours strategies on a 60/40 split."}
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-muted">
             <Tag tone={dossier.provenance.mode === "live_llm" ? "sage" : "plain"}>{provenance.badge}</Tag>
@@ -236,20 +258,93 @@ export function StrategistSection({
             )}
           </div>
         </div>
-        <button
-          type="button"
-          className={clsx(buttonClass.secondary, "gap-1.5")}
-          disabled={running}
-          aria-busy={running || undefined}
-          onClick={() => void runStrategist()}
-        >
-          {running ? <RotateCw aria-hidden className="size-4 animate-spin" /> : <Sparkles aria-hidden className="size-4" />}
-          {running ? "Verifying…" : providerStatus.configured ? "Run live strategist" : "Re-run verifier"}
-        </button>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <label className="relative w-full sm:w-auto">
+            <span className="sr-only">Pool for the next strategy run</span>
+            <select value={target} onChange={(event) => setTarget(event.target.value)} disabled={running}
+              className={clsx(selectClass, "w-full sm:w-[245px]")}>
+              <option value="">{providerStatus.configured ? "Let AI choose a stock" : "All tokenized stocks"}</option>
+              {(["tokenized_stock", "crypto"] as const).map((asset) => (
+                <optgroup key={asset} label={asset === "crypto" ? "Crypto" : "Tokenized equities"}>
+                  {TRACKED_POOLS.filter((p) => p.assetClass === asset).map((pool) => (
+                    <option key={pool.address} value={pool.address}>{pool.name}{pool.category === "dead" ? " · dead pool" : ""}</option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <SelectChevron />
+          </label>
+          <button type="button" className={clsx(buttonClass.secondary, "gap-1.5 max-sm:w-full")}
+            disabled={running} aria-busy={running || undefined} onClick={() => void runStrategist()}>
+            {running ? <RotateCw aria-hidden className="size-4 motion-safe:animate-spin" /> : <Sparkles aria-hidden className="size-4" />}
+            {running ? "Comparing strategies…" : providerStatus.configured ? "Run live strategist" : "Re-run verifier"}
+          </button>
+        </div>
       </div>
 
-      <div className="plate-framed p-1.5">
-        <ArchCrest />
+      {research && (
+        <div className="flex flex-col gap-3">
+          <h3 className="m-0 text-[21px] font-semibold text-ink">
+            Training comparison{research.trials.length > 0 && ` · ${TRACKED_POOLS.find((p) => p.address === research.trials[0].poolAddress)?.name}`}
+          </h3>
+          {stock && (
+            <p className="num m-0 max-w-[75ch] text-[14px] leading-normal text-ink-soft">
+              Median absolute gap between the pool’s USD price and {stock.ticker}
+              {([["regular", "regular hours"], ["post", "after hours"]] as const).map(([key, label]) => {
+                const stats = stock[key];
+                return <span key={key}> · {label} {stats.medianAbsoluteSpreadPct === null ? "unavailable"
+                  : `${pct(stats.medianAbsoluteSpreadPct)} (${integer(stats.matchedHours)} matched hours)`}</span>;
+              })}
+              <span className="mt-1 block text-[13px] text-muted">
+                <a className="underline" href={stock.endpoint} target="_blank" rel="noreferrer">CoinGecko RWA</a>
+                {usdSource && <> · <a className="underline" href={usdSource} target="_blank" rel="noreferrer">Pool prices in USD</a></>}
+                {stock.priceSource && <> · <a className="underline" href={stock.priceSource} target="_blank" rel="noreferrer">{stock.ticker} prices</a></>}
+              </span>
+            </p>
+          )}
+          {research.trials.length > 0 && (
+            <ul className="m-0 list-none rounded-[10px] border border-line-strong bg-raised p-0">
+              {research.trials.map((trial) => {
+                const rules = formatOverrides({ blueprint: trial.overrides.blueprint });
+                const heading = trial.overrides.blueprint?.equitySession ? rules.shift() : trial.title;
+                return (
+                  <li key={trial.trialId} className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 first:border-t-0 sm:px-5">
+                    <div className="min-w-0 flex-1 basis-72 wrap-anywhere">
+                      <div className="flex flex-wrap items-center gap-2 font-semibold text-ink">
+                        {trial.trialId}. {heading}
+                        {trial.trialId === research.selectedTrialId && <Tag>Selected for testing</Tag>}
+                      </div>
+                      <p className="m-0 mt-1 text-[14px] leading-normal text-ink-soft">
+                        {rules.join(" · ")}
+                      </p>
+                    </div>
+                    <dl className="num m-0 grid grid-cols-2 gap-5 sm:text-right">
+                      <Metric label="vs default"><Money value={trial.train.deltaVsDefaultUsd} /></Metric>
+                      <Metric label="Max drawdown">{usd(trial.train.candidateMaxDrawdownUsd)}</Metric>
+                    </dl>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {research.trials.some((trial) => Object.keys(trial.overrides).length > 1) && (
+            <Disclosure summary="Policy settings by trial">
+              {research.trials.map(({ trialId, overrides }) => (
+                <p className="m-0 py-1 text-[14px] text-ink-soft" key={trialId}>
+                  <strong>Trial {trialId} · </strong>{formatOverrides({ ...overrides, blueprint: undefined }).join(" · ") || "Owner defaults"}
+                </p>
+              ))}
+            </Disclosure>
+          )}
+          {research.selectedTrialId === 0 && (
+            <p className="m-0 max-w-[74ch] text-[15px] leading-normal wrap-anywhere text-ink-soft">
+              <strong>No nomination.</strong> {research.rationale}
+            </p>
+          )}
+        </div>
+      )}
+
+      {!research && <div className="surface p-1.5">
         <div className="relative grid grid-cols-2 lg:grid-cols-4">
           <SummaryCell label="Approved overrides" value={`${approved.length} / ${dossier.proposals.length}`} className="border-r border-b border-line lg:border-b-0">
             Passed all 60/40 walk-forward, 7-offset and drawdown gates
@@ -260,19 +355,19 @@ export function StrategistSection({
           <SummaryCell label="Insufficient sample" value={integer(insufficientCount)} className="border-r border-line">
             Below 720 real train/test candles or fewer than 2 changed decisions
           </SummaryCell>
-          <SummaryCell label="Active in runtime policy" value={integer(activeCount)}>
+          <SummaryCell label="Active strategies" value={integer(activeCount)}>
             {activeCount === 0 ? "All pools currently use base owner policy" : `${activeCount} pool ${activeCount === 1 ? "override" : "overrides"} active for next check`}
           </SummaryCell>
         </div>
-      </div>
+      </div>}
 
       {/* Installed profiles remain visible & revertible even when a newer dossier has zero approvals */}
       {activeCount > 0 && (
         <div className="flex flex-col gap-3">
-          <h3 className="m-0 font-display text-[21px] leading-[1.2] font-semibold text-ink">
+          <h3 className="m-0 text-[21px] leading-[1.2] font-semibold text-ink">
             Active verified overrides ({activeCount})
           </h3>
-          <ul className="m-0 flex list-none flex-col overflow-hidden rounded-[6px] border border-line-strong bg-raised p-0">
+          <ul className="m-0 flex list-none flex-col overflow-hidden rounded-[10px] border border-line-strong bg-raised p-0">
             {Object.entries(activeProfiles).map(([poolAddress, profile], index) => {
               const poolName = screenedPools.find((p) => p.poolAddress === poolAddress)?.poolName ?? poolAddress.slice(0, 8);
               const removeKey = `remove:${poolAddress}:${profile.scorecardSha256}`;
@@ -280,7 +375,7 @@ export function StrategistSection({
                 <li key={poolAddress} className={clsx("flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5", index > 0 && "border-t border-line")}>
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-display text-[19px] leading-[1.15] font-semibold text-ink">{poolName}</span>
+                      <span className="text-[19px] leading-[1.15] font-semibold text-ink">{poolName}</span>
                       <StatusDot tone="sage" colored>Active</StatusDot>
                       <Tag>{profileLabels[profile.profileId]}</Tag>
                     </div>
@@ -309,20 +404,21 @@ export function StrategistSection({
         </div>
       )}
 
-      {/* Approved pool proposals with one-click owner apply / revert */}
-      <div className="flex flex-col gap-3">
-        <h3 className="m-0 font-display text-[21px] leading-[1.2] font-semibold text-ink">
-          Verified pool overrides eligible to apply
+      {(!research || featured.length > 0) && <div className="flex flex-col gap-3">
+        <h3 className="m-0 text-[21px] leading-[1.2] font-semibold text-ink">
+          {live ? "Held-out verification" : "Strategies eligible to apply"}
         </h3>
-        {approved.length === 0 ? (
-          <p className="m-0 rounded-[6px] border border-line-strong bg-raised px-5 py-4 text-[14.5px] leading-[1.55] text-ink-soft">
+        {featured.length === 0 ? (
+          <p className="m-0 rounded-[10px] border border-line-strong bg-raised px-5 py-4 text-[14px] leading-[1.55] text-ink-soft">
             No candidate in this dossier passed every anti-overfitting gate (720 real train and test candles, distinct
             start-offset stability, single-day jackknife, drawdown tolerance, and depth stress).
-            {activeCount === 0 ? " Every pool stays on base owner policy rather than activating fragile overrides." : ""}
+            {activeCount === 0 ? " All pools keep the default." : ""}
           </p>
         ) : (
-          <ul className="m-0 flex list-none flex-col overflow-hidden rounded-[6px] border border-line-strong bg-raised p-0">
-            {approved.map((proposal, index) => {
+          <ul className="m-0 flex list-none flex-col overflow-hidden rounded-[10px] border border-line-strong bg-raised p-0">
+            {featured.map((proposal, index) => {
+              const meta = verdictMeta(proposal.verdict);
+              const failed = proposal.gates.filter((gate) => !gate.passed);
               const installed = activeProfiles[proposal.poolAddress]?.scorecardSha256 === proposal.scorecardSha256;
               const applyKey = `apply:${proposal.poolAddress}:${proposal.scorecardSha256}`;
               const removeKey = `remove:${proposal.poolAddress}:${proposal.scorecardSha256}`;
@@ -332,22 +428,31 @@ export function StrategistSection({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-display text-[20px] leading-[1.15] font-semibold text-ink">{proposal.poolName}</span>
-                        <Tag tone="sage">Approved</Tag>
+                        <span className="text-[20px] leading-[1.15] font-semibold text-ink">{proposal.poolName}</span>
+                        <Tag tone={meta.tone}>{meta.label}</Tag>
                         <Tag>{profileLabels[proposal.profileId]}</Tag>
                         {installed && <StatusDot tone="sage" colored>Active in policy</StatusDot>}
                       </div>
-                      <p className="m-0 text-[15px] font-semibold text-ink">{proposal.title}</p>
-                      <p className="m-0 max-w-[74ch] text-[14px] leading-[1.5] text-ink-soft">{proposal.rationale}</p>
-                      <div className="mt-0.5 flex flex-wrap gap-1.5">
+                      <p className="m-0 text-[15px] font-semibold wrap-anywhere text-ink">{research && proposal.overrides.blueprint?.equitySession
+                        ? `Trial ${research.selectedTrialId} · ${formatOverrides({ blueprint: proposal.overrides.blueprint }).join(" · ")}`
+                        : proposal.title}</p>
+                      {failed.length > 0 && (
+                        <p className="m-0 text-[14px] text-ink">
+                          <strong>Blocked by </strong>{failed.map((gate) => gateLabels[gate.id]).join(", ")}
+                        </p>
+                      )}
+                      <p className="m-0 max-w-[74ch] text-[14px] leading-[1.5] wrap-anywhere text-ink-soft">
+                        {live && <strong>Agent’s rationale · </strong>}{proposal.rationale}
+                      </p>
+                      {!research && <div className="mt-0.5 flex flex-wrap gap-1.5">
                         {formatOverrides(proposal.overrides).map((item) => (
                           <span key={item} className="num rounded-[4px] border border-line bg-ground/70 px-2 py-0.5 font-mono text-[12px] text-ink">
                             {item}
                           </span>
                         ))}
-                      </div>
+                      </div>}
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
+                    {proposal.verdict === "approved" && <div className="flex shrink-0 items-center gap-2">
                       {installed ? (
                         <button
                           type="button"
@@ -370,10 +475,10 @@ export function StrategistSection({
                           {busyKey === applyKey ? "Applying…" : "Apply verified profile"}
                         </button>
                       )}
-                    </div>
+                    </div>}
                   </div>
 
-                  <dl className="num m-0 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line pt-3 text-[13.5px] sm:grid-cols-5">
+                  <dl className="num m-0 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-line pt-3 text-[13px] sm:grid-cols-5">
                     <Metric label="Train (60%) vs default"><Money value={proposal.trainDeltaVsDefaultUsd} /></Metric>
                     <Metric label="Test OOS (40%) vs default"><Money value={proposal.testDeltaVsDefaultUsd} /></Metric>
                     <Metric label="Full period vs default"><Money value={proposal.full.deltaVsDefaultUsd} /></Metric>
@@ -397,7 +502,7 @@ export function StrategistSection({
                   )}
 
                   <Disclosure summary={`Verification gates (${proposal.gates.length}) and hash`}>
-                    <div className="flex flex-col gap-2 text-[13.5px]">
+                    <div className="flex flex-col gap-2 text-[13px]">
                       <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
                         {proposal.gates.map((gate) => (
                           <li key={gate.id} className="flex flex-wrap items-baseline gap-x-2 text-ink-soft">
@@ -407,7 +512,7 @@ export function StrategistSection({
                         ))}
                       </ul>
                       <p className="m-0 font-mono text-[12px] text-muted">
-                        Scorecard sha256 {proposal.scorecardSha256.slice(0, 20)}… · {integer(proposal.realTrainBars)} real train / {integer(proposal.realTestBars)} real test bars · {proposal.changedDecisions} changed decisions
+                        Backtest SHA-256 {proposal.scorecardSha256.slice(0, 20)}… · {integer(proposal.realTrainBars)} real train / {integer(proposal.realTestBars)} real test bars · {proposal.changedDecisions} changed decisions
                       </p>
                     </div>
                   </Disclosure>
@@ -416,10 +521,10 @@ export function StrategistSection({
             })}
           </ul>
         )}
-      </div>
+      </div>}
 
       {dossier.omittedHypotheses.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-[6px] border border-line-strong bg-raised px-4 py-3.5 sm:px-5">
+        <div className="flex flex-col gap-2 rounded-[10px] border border-line-strong bg-raised px-4 py-3.5 sm:px-5">
           <FigureLabel>Blocked by owner safety bounds before replay ({dossier.omittedHypotheses.length})</FigureLabel>
           <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[14px] text-ink-soft">
             {dossier.omittedHypotheses.map((item) => (
@@ -432,19 +537,11 @@ export function StrategistSection({
         </div>
       )}
 
-      {/* Honestly rejected portfolio-wide hypotheses */}
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1">
-          <h3 className="m-0 font-display text-[21px] leading-[1.2] font-semibold text-ink">
-            Portfolio-wide hypotheses tested and rejected
-          </h3>
-          <p className="m-0 max-w-[74ch] text-[14.5px] leading-[1.5] text-ink-soft">
-            Each uniform portfolio hypothesis failed one or more strict verification gates: range widening, 48h cooldown,
-            and 96h lookback failed held-out edge or train consistency, while drought-handling variants failed the $100
-            per-pool drawdown tolerance or 0.25×/4× depth stress tests.
-          </p>
-        </div>
-        <div className="overflow-hidden rounded-[6px] border border-line-strong bg-raised">
+      {dossier.portfolio.length > 0 && <div className="flex flex-col gap-3">
+        <h3 className="m-0 text-[21px] leading-[1.2] font-semibold text-ink">
+          {dossier.scope.assetClass === "tokenized_stock" ? "Strategies across tokenized equities" : "Strategies across tracked pools"}
+        </h3>
+        <div className="overflow-hidden rounded-[10px] border border-line-strong bg-raised">
           <div role="region" aria-label="Portfolio-wide hypotheses" tabIndex={0} className="scroll-quiet overflow-x-auto">
             <table className="num w-full min-w-[780px] border-collapse text-[14px]">
               <thead>
@@ -484,13 +581,12 @@ export function StrategistSection({
             </table>
           </div>
         </div>
-      </div>
+      </div>}
 
-      {/* Collapsible deep details: Pool screening matrix + all 66 pool scorecards + assumptions */}
       <div className="flex flex-col">
-        <Disclosure summary={`Pool discovery and screening rubric (${screenedPools.length} tracked pools)`}>
+        <Disclosure summary={`Pool discovery and screening rubric (${screenedPools.length} tracked ${screenedPools.length === 1 ? "pool" : "pools"})`}>
           <div className="flex flex-col gap-3">
-            <div className="overflow-hidden rounded-[6px] border border-line-strong bg-raised">
+            <div className="overflow-hidden rounded-[10px] border border-line-strong bg-raised">
               <div role="region" aria-label="Screened Meteora pools" tabIndex={0} className="scroll-quiet overflow-x-auto">
                 <table className="num w-full min-w-[880px] border-collapse text-[14px]">
                   <thead>
@@ -512,7 +608,7 @@ export function StrategistSection({
                           <td className="py-3 pr-4 pl-4 sm:pl-5">
                             <span className="flex flex-col gap-0.5">
                               <span className="font-semibold text-ink">{pool.poolName}</span>
-                              <span className="text-[12.5px] text-muted">
+                              <span className="text-[12px] text-muted">
                                 {profileLabels[pool.profile]} · {pool.liquidityEventsSupported ? "DLMM Pro events" : "Classic DLMM"} · {pct(pool.realCandleCoveragePct, { digits: 0 })} real candles
                               </span>
                             </span>
@@ -536,7 +632,7 @@ export function StrategistSection({
           </div>
         </Disclosure>
 
-        <Disclosure summary={`All ${dossier.proposals.length} evaluated pool scorecards (including rejected and insufficient samples)`}>
+        {!research && <Disclosure summary={`All ${dossier.proposals.length} evaluated pool scorecards (including rejected and insufficient samples)`}>
           <div className="flex flex-col gap-3">
             <label className="relative w-full sm:w-fit">
               <span className="sr-only">Filter scorecards by pool</span>
@@ -552,9 +648,9 @@ export function StrategistSection({
               </select>
               <SelectChevron />
             </label>
-            <div className="overflow-hidden rounded-[6px] border border-line-strong bg-raised">
+            <div className="overflow-hidden rounded-[10px] border border-line-strong bg-raised">
               <div role="region" aria-label="All pool strategy scorecards" tabIndex={0} className="scroll-quiet max-h-[420px] overflow-auto">
-                <table className="num w-full min-w-[780px] border-collapse text-[13.5px]">
+                <table className="num w-full min-w-[780px] border-collapse text-[13px]">
                   <thead>
                     <tr className="border-b border-line-strong text-left text-[12px] tracking-[0.06em] text-muted uppercase">
                       <th className="py-2.5 pr-3 pl-4 font-semibold">Pool</th>
@@ -573,12 +669,14 @@ export function StrategistSection({
                       return (
                         <tr key={`${item.poolAddress}:${item.proposalId}`} className="border-t border-line first:border-t-0">
                           <td className="py-2.5 pr-3 pl-4 font-semibold whitespace-nowrap text-ink">{item.poolName}</td>
-                          <td className="py-2.5 pr-3 text-ink-soft">{hypothesisTitles[item.proposalId] ?? item.title}</td>
+                          <td className="py-2.5 pr-3 text-ink-soft">{hypothesisTitles[item.proposalId] ?? item.title}
+                            {item.overrides.blueprint && <div className="text-[12px] text-muted">{formatOverrides(item.overrides).join(" · ")}</div>}
+                          </td>
                           <td className="py-2.5 pr-3"><Tag tone={meta.tone}>{meta.label}</Tag></td>
                           <td className="py-2.5 pr-3 text-right"><Money value={item.trainDeltaVsDefaultUsd} /></td>
                           <td className="py-2.5 pr-3 text-right"><Money value={item.testDeltaVsDefaultUsd} /></td>
                           <td className="py-2.5 pr-3 text-right text-ink-soft">{integer(item.realTestBars)}</td>
-                          <td className="py-2.5 pr-4 text-[12.5px] text-muted">{firstFail ? `${gateLabels[firstFail.id] ?? firstFail.id}: ${firstFail.details}` : "Passed"}</td>
+                          <td className="py-2.5 pr-4 text-[12px] text-muted">{firstFail ? `${gateLabels[firstFail.id] ?? firstFail.id}: ${firstFail.details}` : "Passed"}</td>
                         </tr>
                       );
                     })}
@@ -587,7 +685,7 @@ export function StrategistSection({
               </div>
             </div>
           </div>
-        </Disclosure>
+        </Disclosure>}
 
         <Disclosure summary={`Walk-forward verification rules (${dossier.assumptions.length})`}>
           <ol className="m-0 flex max-w-[74ch] flex-col gap-2 pl-5 text-[14px] leading-[1.5] text-ink-soft marker:text-muted">
@@ -603,8 +701,8 @@ function SummaryCell({ label, value, children, className }: { label: string; val
   return (
     <div className={clsx("flex min-w-0 flex-col gap-1.5 px-3.5 py-4 sm:px-6 sm:py-5", className)}>
       <FigureLabel>{label}</FigureLabel>
-      <div className="num font-serif text-[22px] leading-[1.15] font-medium tracking-[-0.01em] text-ink sm:text-[26px]">{value}</div>
-      <div className="text-[13.5px] leading-[1.4] text-ink-soft">{children}</div>
+      <div className="num text-[22px] leading-[1.15] font-medium tracking-[-0.01em] text-ink sm:text-[26px]">{value}</div>
+      <div className="text-[13px] leading-[1.4] text-ink-soft">{children}</div>
     </div>
   );
 }
@@ -613,7 +711,7 @@ function Metric({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <dt className="text-[12px] font-semibold tracking-[0.04em] text-muted uppercase">{label}</dt>
-      <dd className="m-0 font-serif text-[15px] font-medium text-ink">{children}</dd>
+      <dd className="m-0 text-[15px] font-medium text-ink">{children}</dd>
     </div>
   );
 }

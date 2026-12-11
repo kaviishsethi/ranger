@@ -13,6 +13,7 @@ export const POLICY_BOUNDS = {
   maxSourceDisagreementPct: [0, 100],
   maxLiquidityOutflowPct: [0, 100],
   minDailyVolumeUsd: [0, 100_000_000],
+  maxExitCostBps: [0, 1_000],
 } as const;
 
 export type BoundedPolicyField = keyof typeof POLICY_BOUNDS;

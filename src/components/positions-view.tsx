@@ -7,7 +7,7 @@ import { binSpan, pct, price, usd, utc } from "@/lib/format";
 import { ComparePoolsDialog } from "./compare-pools-dialog";
 import { ArchCrest, FleuronDivider } from "./ornament";
 import type { Overview, Position } from "./types";
-import { ArrowAction, buttonClass, Disclosure, FigureLabel, Segmented, StatusDot, toneDot, type Tone } from "./ui";
+import { ArrowAction, buttonClass, Disclosure, FigureLabel, Segmented, StatusDot, Tag, toneDot, type Tone } from "./ui";
 
 type Session = Overview["marketSession"]["session"];
 
@@ -351,10 +351,16 @@ function PositionRow({ position: p, idle, onOpenReceipts, onOpenScorecard }: {
           <span className="font-display text-[21px] leading-[1.15] font-semibold text-ink">{p.name}</span>
           <StatusDot tone={status.tone} colored={status.tone !== "neutral" && status.tone !== "hollow"}>{status.label}</StatusDot>
         </div>
-        <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-[13.5px] text-ink-soft">
+        <p className="m-0 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13.5px] text-ink-soft">
           <span>{p.liquidityEventsSupported ? "DLMM Pro · live events" : "Classic pool"}</span>
           <span aria-hidden className="text-muted">·</span>
           <span>{kindLabel(p)}</span>
+          {p.strategyProfile && (
+            <>
+              <Tag tone="sage">Verified profile</Tag>
+              <span className="text-[12.5px] text-muted">{p.strategyProfile.title}</span>
+            </>
+          )}
           {p.complianceMode === "paused" && (
             <span className="inline-flex items-center gap-1 text-amber" title="Tokenized-stock transaction proposals are off in Policy.">
               <span aria-hidden className="text-muted">·</span>

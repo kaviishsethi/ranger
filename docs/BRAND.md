@@ -55,23 +55,18 @@ would switch to light brackets on a light README for anyone whose OS is dark, an
 
 ### The dashboard
 
-The dashboard is night-only: an indigo-black ground with lilac-white ink, extracted from the Mercury canvas in
-[`taste/mercury/`](../taste/mercury/index.html). Tokens are in `src/app/globals.css`.
+The active dashboard uses the Belle Époque botanical lithograph palette extracted in `taste/mucha-nouveau/` and defined in [`src/app/globals.css`](../src/app/globals.css):
 
-| Token | Hex | Role | Contrast |
-| --- | --- | --- | --- |
-| `ground` | `#171721` | Page ground | n/a |
-| `raised` / `panel` | `#1e1e2a` / `#2b2c3c` | Tags and drawers / cards, lists, tables | n/a |
-| `glass` | `#3d3e4b` | Secondary pill controls (hover `#494958`) | n/a |
-| `ink` | `#ededf3` | Titles, figures | **15.25** on ground, **11.78** on panel |
-| `ink-soft` | `#c3c3cc` | Body text | **10.16** on ground, **7.85** on panel |
-| `muted` | `#9294ab` | Labels, fine print | **5.97** on ground, **4.61** on panel |
-| `accent` | `#5266eb` | The one primary action (Run check, Save), white label | **4.71** white on accent |
-| `amber` | `#F0A830` | The Ranger watch line; weekend and parked states | **8.76** on ground |
-| `green` / `coral` / `lilac` | `#89cda8` / `#e07a7a` / `#cdddff` | Status dots and signed figures; lilac is the focus ring | coral **4.73** on panel |
+| Token | Hex | Role |
+| --- | --- | --- |
+| `ground` | `#d8ddc5` | Botanical sage-linen page mat |
+| `raised` / `panel` | `#faf4e6` / `#e8dcbf` | Sunlit ivory ledger plates, drawers, controls / muted parchment |
+| `ink` / `ink-soft` / `muted` | `#261b12` / `#3f3022` / `#4d4330` | Sepia headings, body text, and labels |
+| `line-strong` / `gilt` | `#7d643c` / `#b58e54` | Engraved control rules and antique gilt framing |
+| `accent` | `#7a421a` | Burnished copper primary action (one primary control per screen) |
+| `green` / `coral` / `amber` | `#3e5938` / `#8f3b36` / `#6b4814` | Botanical sage gains, Venetian rose danger/losses, antique amber market hours |
 
-Blue appears on one control per screen. Amber is the brand, never a button. Depth is fill steps plus a 20px backdrop
-blur, never drop shadows. Ratios are WCAG 2.x relative-luminance contrast, recomputed for this file.
+All foreground/background pairs meet WCAG 2.x contrast (≥4.5:1 body, ≥7:1 on primary actions). Depth comes from double-ruled `.plate-framed` ivory plates with antique gilt hairlines, never generic drop shadows.
 
 ## Onchain memos
 

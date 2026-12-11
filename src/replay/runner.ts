@@ -17,6 +17,7 @@ import {
   estimateBarFeeUsd, impermanentLossUsd, lpFeeRateFromMeteora, openPosition, positionAmounts, positionValueUsd,
   repositionCost, swapDepthUsd, valueUsd,
 } from "../engine/lp-math";
+import { resolveEffectivePolicy } from "../engine/policy";
 import { SIGNAL_WINDOW_HOURS, sig } from "../engine/signals";
 import { snapRangeToBins } from "../engine/volatility";
 
@@ -57,10 +58,22 @@ export interface Snapshot {
   insights: InsightsFile;
 }
 
-export function loadSnapshot(dir: string): Snapshot {
-  const read = <T>(file: string): T => JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")) as T;
+export function loadSnapshot(dir: string, verifyIntegrity = false): Snapshot {
   const manifestRaw = fs.readFileSync(path.join(dir, "manifest.json"));
   const manifest = JSON.parse(manifestRaw.toString("utf8")) as SnapshotManifest;
+  const checked = new Set<string>();
+  const readBytes = (file: string) => {
+    const contents = fs.readFileSync(path.join(dir, file));
+    if (verifyIntegrity) {
+      const entry = manifest.files[file];
+      if (!entry || contents.length !== entry.bytes || createHash("sha256").update(contents).digest("hex") !== entry.sha256) {
+        throw new Error(`Snapshot integrity check failed for ${file}`);
+      }
+      checked.add(file);
+    }
+    return contents;
+  };
+  const read = <T>(file: string): T => JSON.parse(readBytes(file).toString("utf8")) as T;
   const pools = TRACKED_POOLS.map((pool) => read<SnapshotPool>(`pools/${pool.address}.json`));
   const equities = new Map<string, SnapshotEquity>();
   for (const pool of TRACKED_POOLS) {
@@ -68,10 +81,14 @@ export function loadSnapshot(dir: string): Snapshot {
       equities.set(pool.equityTicker, read<SnapshotEquity>(`equities/${pool.equityTicker}.json`));
     }
   }
-  return {
-    dir, manifest, manifestSha256: createHash("sha256").update(manifestRaw).digest("hex"), pools, equities,
-    insights: read<InsightsFile>("insights.json"),
-  };
+  const insights = read<InsightsFile>("insights.json");
+  if (verifyIntegrity) {
+    for (const file of Object.keys(manifest.files)) {
+      if (!/^rwas\/[a-z-]+\.json$/.test(file) && !checked.has(file)) throw new Error("Unexpected snapshot manifest file");
+      if (!checked.has(file)) readBytes(file);
+    }
+  }
+  return { dir, manifest, manifestSha256: createHash("sha256").update(manifestRaw).digest("hex"), pools, equities, insights };
 }
 
 /** SOL/USD by hour: the SOL/USDC reference pool first, then the implied SOL price of every SOL-quoted pool. */
@@ -224,14 +241,21 @@ export interface PoolFrames {
   equityBars: EquityRefBar[];
 }
 
-export function buildFrames(snapshot: Snapshot, snap: SnapshotPool, solUsd: ReadonlyMap<number, number>): PoolFrames {
+export function buildFrames(
+  snapshot: Snapshot, snap: SnapshotPool, solUsd: ReadonlyMap<number, number>, policy?: PolicyConfig,
+  options: { untilTs?: number } = {},
+): PoolFrames {
   const { pool } = snap;
-  const bars = buildPairBars(snap, solUsd);
+  const lookback = policy ? resolveEffectivePolicy(policy, pool.address).volatilityLookbackHours : historyBars - 1;
+  const historyLength = Math.max(historyBars, lookback + 1);
+  const bars = buildPairBars(snap, solUsd).filter(({ ts }) => options.untilTs === undefined || ts < options.untilTs);
   const fees = poolFees(snap);
   const tvlNow = snapshotTvlUsd(snap);
-  const tvl = tvlAt(snap, snap.liquidityEvents.events, tvlNow);
+  // The snapshot TVL is a fixed replay input. Training must not reconstruct it from held-out liquidity events.
+  const events = snap.liquidityEvents.events.filter(({ ts }) => options.untilTs === undefined || ts <= options.untilTs);
+  const tvl = tvlAt(snap, events, tvlNow);
   const route = routeDepthUsd(snapshot, pool);
-  const events = [...snap.liquidityEvents.events].sort((a, b) => a.ts - b.ts);
+  events.sort((a, b) => a.ts - b.ts);
   const trades = mergedTrades(snap);
   const equity = pool.equityTicker ? snapshot.equities.get(pool.equityTicker) : undefined;
   const regular = equity?.data.filter((bar) => bar.session === "regular") ?? [];
@@ -251,7 +275,7 @@ export function buildFrames(snapshot: Snapshot, snap: SnapshotPool, solUsd: Read
     const ts = bar.ts + hour;
     return {
       pool, mode: "replay", ts, bar,
-      history: bars.slice(Math.max(0, i - historyBars + 1), i + 1),
+      history: bars.slice(Math.max(0, i - historyLength + 1), i + 1),
       poolTvlUsd: tvl(ts),
       routeDepthUsd: route,
       fees,
@@ -294,6 +318,7 @@ interface ReceiptContext {
   receipt: AgentReceipt;
   index: number;
   previousPosition: ManagedPosition | null;
+  soldIdle: TokenAmounts | null;
 }
 
 
@@ -316,16 +341,19 @@ function startPosition(endowment: TokenAmounts, frame: MarketFrame, lowerPrice: 
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
-export function replayPool(framesData: PoolFrames, policy: PolicyConfig) {
+export function replayPool(framesData: PoolFrames, policy: PolicyConfig, startingCapitalUsd?: number) {
   const { pool, frames, bars } = framesData;
-  const capital = policy.maxCapitalPerPoolUsd;
+  policy = resolveEffectivePolicy(policy, pool.address);
+  const capital = startingCapitalUsd ?? policy.maxCapitalPerPoolUsd;
   const dead = pool.category === "dead";
   // All three strategies start from the same $10,000 endowment, half tokenX and half tokenY, at candle 0.
   const first = frames[0];
   const P0 = first.bar.close;
   const q0 = first.bar.quoteUsd;
   const endowment: TokenAmounts = { x: capital / 2 / (P0 * q0), y: capital / 2 / q0 };
-  let state = createAgentState(pool.address, 0, endowment);
+  const managedShare = Math.min(1, policy.maxCapitalPerPoolUsd / capital);
+  let state = createAgentState(pool.address, 0, { x: endowment.x * managedShare, y: endowment.y * managedShare });
+  if (managedShare < 1) state.reserve = { x: endowment.x * (1 - managedShare), y: endowment.y * (1 - managedShare) };
   const receipts: AgentReceipt[] = [];
   const contexts: ReceiptContext[] = [];
   const series: Series = {
@@ -354,12 +382,13 @@ export function replayPool(framesData: PoolFrames, policy: PolicyConfig) {
       if (P >= staticPosition.lowerPrice && P <= staticPosition.upperPrice) staticInRangeBars++;
     }
     const step = evaluatePositionStep(state, frame, policy);
-    state = step.nextState;
     agentFeeCapitalSum += step.marks.feeCapitalUsd;
     if (step.receipt) {
       receipts.push(step.receipt);
-      contexts.push({ receipt: step.receipt, index: i, previousPosition: step.previousPosition });
+      const soldIdle = step.action.kind === "exit_danger" && !state.position && !step.nextState.idle ? state.idle : null;
+      contexts.push({ receipt: step.receipt, index: i, previousPosition: step.previousPosition, soldIdle });
     }
+    state = step.nextState;
     series.ts.push(frame.ts);
     series.agent.push(step.marks.equityUsd);
     series.preActionEquity.push(step.marks.preActionEquityUsd);
@@ -518,7 +547,7 @@ export interface AuditEntry {
  * Judges each exit, weekend park and recenter against the counterfactual of keeping the previous position
  * (fees included, no swap) until the horizon: 24 hours, or for weekend parks the Monday re-entry time.
  */
-export function auditDecisions(replay: PoolReplay, policy: PolicyConfig): AuditEntry[] {
+export function auditDecisions(replay: PoolReplay, policy: PolicyConfig, recenterHorizonHours = 24): AuditEntry[] {
   const { contexts, framesData, series } = replay;
   const { frames, pool } = framesData;
   const dead = pool.category === "dead";
@@ -526,7 +555,7 @@ export function auditDecisions(replay: PoolReplay, policy: PolicyConfig): AuditE
   for (const { receipt, index, previousPosition } of contexts) {
     const kind = receipt.action.kind;
     if (!previousPosition || (kind !== "exit_danger" && kind !== "park_weekend" && kind !== "recenter")) continue;
-    let horizonTs = receipt.ts + day;
+    let horizonTs = receipt.ts + (kind === "recenter" ? recenterHorizonHours * hour : day);
     if (kind === "park_weekend") {
       const openTs = Date.parse(getUsMarketSession(receipt.ts * 1000).nextOpenIso) / 1000 + policy.reopenSettleMinutes * 60;
       horizonTs = Math.max(horizonTs, openTs);
@@ -613,7 +642,7 @@ export const REPLAY_ASSUMPTIONS = [
 export function runReplay(snapshotDir: string, policy: PolicyConfig) {
   const snapshot = loadSnapshot(snapshotDir);
   const solUsd = buildSolUsdIndex(snapshot.pools);
-  const replays = snapshot.pools.map((snap) => replayPool(buildFrames(snapshot, snap, solUsd), policy));
+  const replays = snapshot.pools.map((snap) => replayPool(buildFrames(snapshot, snap, solUsd, policy), policy));
 
   const weekendRows: WeekendGapReportRow[] = [];
   const audit: AuditEntry[] = [];

@@ -1,8 +1,10 @@
 import { decodeDlmmProBaseFee, dlmmProLpFeeRate, lpFeeRateFromMeteora } from "../engine/lp-math";
+import { resolveEffectivePolicy } from "../engine/policy";
 import type { EvidenceItem, MarketFrame, PolicyConfig, PoolDescriptor, RunMode, SourceProvenance } from "../lib/types";
 import { buildPairBars } from "../replay/runner";
 import { fetchJupiterQuote } from "../solana/jupiter";
 import { fetchDlmmProOnchainState } from "../solana/meteora-dlmm-pro";
+import { createSolanaConnection } from "../solana/rpc";
 import { fetchCoinInsights, fetchLiquidityEvents, fetchPoolMeta, fetchPoolOhlcv, fetchPoolTrades } from "./coingecko";
 import { fetchYahooEquityBars, getLastRegularCloseAt, getLatestExtendedPrintAt } from "./equity-ref";
 import { readNumber, readObject, readString } from "./http";
@@ -18,10 +20,10 @@ function provenance({ endpoint, fetchedAt }: SourceProvenance) {
   return { endpoint, fetchedAt };
 }
 
-async function fetchFeeConfig(pool: PoolDescriptor) {
+export async function fetchFeeConfig(pool: PoolDescriptor, signal?: AbortSignal) {
   const quoteConversionRate = quoteConversionRates[pool.tokenY.symbol] ?? 0.003;
   try {
-    const classic = await fetchMeteoraPool(pool.address);
+    const classic = await fetchMeteoraPool(pool.address, signal);
     const { address, tokenX, tokenY, tvlUsd, currentPrice, binStep, baseFeePct, protocolFeePct, dynamicFeePct } = classic.data;
     if (address !== pool.address || tokenX.address !== pool.tokenX.address || tokenY.address !== pool.tokenY.address ||
         tokenX.decimals !== pool.tokenX.decimals || tokenY.decimals !== pool.tokenY.decimals) {
@@ -40,7 +42,8 @@ async function fetchFeeConfig(pool: PoolDescriptor) {
         error.message !== "dlmm.datapi.meteora.ag returned HTTP 404") throw error;
   }
 
-  const pro = await fetchDlmmProOnchainState(pool.address).catch(() => {
+  const pro = await fetchDlmmProOnchainState(pool.address, createSolanaConnection(signal)).catch(() => {
+    signal?.throwIfAborted();
     throw new Error("Solana RPC could not read the DLMM Pro pool");
   });
   if (pro.data.tokenXMint !== pool.tokenX.address || pro.data.tokenYMint !== pool.tokenY.address) {
@@ -71,8 +74,9 @@ export function createLiveMarketReader(ts: number, policy: PolicyConfig) {
   const quoteCache = new Map<string, ReturnType<typeof fetchJupiterQuote>>();
 
   return async function readLiveMarket(pool: PoolDescriptor, mode: RunMode) {
+    const effective = resolveEffectivePolicy(policy, pool.address);
     const options = {
-      limit: Math.max(50, policy.volatilityLookbackHours + 2),
+      limit: Math.max(50, effective.volatilityLookbackHours + 2),
       beforeTimestamp: ts - 1,
       includeEmptyIntervals: true,
     };
@@ -153,12 +157,12 @@ export function createLiveMarketReader(ts: number, policy: PolicyConfig) {
     if (!notes) sourceIssues.push("CoinGecko Coin Insights unavailable");
     if (pool.category !== "dead") {
       try {
-        const probeUsd = policy.maxCapitalPerPoolUsd / 2;
+        const probeUsd = effective.maxCapitalPerPoolUsd / 2;
         const amount = atomicTokenAmount(probeUsd / bar.usdClose, pool.tokenX.decimals);
-        const key = `${pool.tokenX.address}:${pool.tokenY.address}:${amount}`;
+        const key = `${pool.tokenX.address}:${pool.tokenY.address}:${amount}:${effective.maxSwapCostBps}`;
         let pending = quoteCache.get(key);
         if (!pending) {
-          pending = fetchJupiterQuote({ inputMint: pool.tokenX.address, outputMint: pool.tokenY.address, amount, policy });
+          pending = fetchJupiterQuote({ inputMint: pool.tokenX.address, outputMint: pool.tokenY.address, amount, policy: effective });
           quoteCache.set(key, pending);
         }
         const result = await pending;

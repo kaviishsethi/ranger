@@ -6,7 +6,8 @@ import { integer, isoDay, pct, prettyReason, tone, usd } from "@/lib/format";
 import { EquityChart } from "./equity-chart";
 import { ArchCrest, FleuronDivider } from "./ornament";
 import { actionLabel, OutcomeBadge } from "./receipt-meta";
-import type { AuditEntry, Scorecard, ScorecardPool, WeekendAggregate } from "./types";
+import { StrategistSection } from "./strategist-section";
+import type { AuditEntry, Scorecard, ScorecardPool, StrategistPayload, WeekendAggregate } from "./types";
 import { ArrowAction, Disclosure, FigureLabel, SelectChevron, selectClass, Tag } from "./ui";
 
 const Money = ({ value, className }: { value: number; className?: string }) => (
@@ -24,11 +25,13 @@ function H2({ id, children, sub }: { id: string; children: ReactNode; sub?: Reac
   );
 }
 
-export function ScorecardView({ scorecard, pool, onPoolChange, onInspect }: {
+export function ScorecardView({ scorecard, strategist, pool, onPoolChange, onInspect, onStrategistUpdated }: {
   scorecard: Scorecard;
+  strategist: StrategistPayload;
   pool: string | null;
   onPoolChange: (pool: string | null) => void;
   onInspect: (entry: AuditEntry) => void;
+  onStrategistUpdated: () => Promise<void>;
 }) {
   const { pools, weekendGapReport: weekend, mistakesAudit: audit, startCapitalUsd } = scorecard;
   const sum = (pick: (p: ScorecardPool) => number) => pools.reduce((total, p) => total + pick(p), 0);
@@ -90,6 +93,9 @@ export function ScorecardView({ scorecard, pool, onPoolChange, onInspect }: {
       <EquitySection scorecard={scorecard} pool={pool} onPoolChange={onPoolChange} />
       <FleuronDivider className="mx-auto w-full max-w-[560px]" />
       <PoolsTable scorecard={scorecard} />
+      <FleuronDivider className="mx-auto w-full max-w-[560px]" />
+      <StrategistSection strategist={strategist} onUpdated={onStrategistUpdated} />
+      <FleuronDivider className="mx-auto w-full max-w-[560px]" />
       <AuditSection weekend={weekend} audit={audit} onInspect={onInspect} />
 
       <section aria-labelledby="method">

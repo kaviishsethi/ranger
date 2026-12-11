@@ -1,7 +1,7 @@
 import { PublicKey } from "@solana/web3.js";
 import { createAgentState, evaluatePositionStep } from "../engine/agent";
 import { openPosition, valueUsd } from "../engine/lp-math";
-import { validateLiveEligibility } from "../engine/policy";
+import { resolveEffectivePolicy, validateLiveEligibility } from "../engine/policy";
 import { getPoolByAddress, TRACKED_POOLS } from "../lib/pools";
 import type { EvidenceItem, MarketFrame, PoolDescriptor } from "../lib/types";
 import { encodeReceiptMemo } from "../solana/memo";
@@ -116,6 +116,7 @@ export async function runAgentCycle(options: RunAgentOptions = {}, store = runti
   for (let index = 0; index < pools.length; index += 3) {
     await Promise.all(pools.slice(index, index + 3).map(async (pool) => {
       try {
+        const effective = resolveEffectivePolicy(policy, pool.address);
         const market = await readMarket(pool, "live");
         const { frame } = market;
         const issues = [...market.sourceIssues];
@@ -140,13 +141,13 @@ export async function runAgentCycle(options: RunAgentOptions = {}, store = runti
           }
         }
         if (issues.length) sourceIssues.push({ poolAddress: pool.address, messages: issues });
-        const capital = policy.maxCapitalPerPoolUsd;
+        const capital = effective.maxCapitalPerPoolUsd;
         // Size a new proposal from the policy budget at the latest completed bar.
         const before = onchain?.state ?? createAgentState(pool.address, 0, {
           x: capital / 2 / frame.bar.usdClose,
           y: capital / 2 / frame.bar.quoteUsd,
         });
-        const step = evaluatePositionStep(before, frame, policy);
+        const step = evaluatePositionStep(before, frame, effective);
         // A proposed change leaves the observed on-chain position intact until the owner executes it.
         positions[pool.address] = onchain ? {
           ...onchain.state, position: { ...onchain.state.position, ...onchain.range },
@@ -164,7 +165,7 @@ export async function runAgentCycle(options: RunAgentOptions = {}, store = runti
         };
         receipt.memo = encodeReceiptMemo(receipt);
         receipt.proposal = await buildUnsignedProposal({
-          frame, receipt, before, after: step.nextState, policy,
+          frame, receipt, before, after: step.nextState, policy: effective,
           context: {
             owner, positionSigners: signers[pool.address] ?? [], managedPositions: realPositions,
             withdrawable: onchain?.withdrawable, positionReadFailed, simulate: options.simulateTransactions ?? false,

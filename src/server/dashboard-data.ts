@@ -7,12 +7,14 @@ import { halfWidthPctOf } from "../engine/lp-math";
 import { BRAND } from "../lib/brand";
 import { getUsMarketSession } from "../lib/market-hours";
 import { TRACKED_POOLS } from "../lib/pools";
-import type { AgentActionKind, PoolDescriptor } from "../lib/types";
+import type { AgentActionKind, ApprovedStrategyProfile, PoolDescriptor } from "../lib/types";
 import {
   auditDecisions, buildFrames, buildSolUsdIndex, loadSnapshot, replayPool, type AuditEntry, type ReplayResults,
 } from "../replay/runner";
 import { getProposalOwner, isLiveTradingEnabled, isPrivySignerConfigured } from "../solana/privy";
 import { RuntimeInputError, runtimeStore } from "./runtime-store";
+import { getStrategistDossier } from "./strategist";
+import { getStrategistProviderStatus } from "./strategist-llm";
 
 const replayDir = path.resolve("data/replay/v1");
 const snapshotDir = path.resolve("data/snapshots/v1");
@@ -122,6 +124,7 @@ export interface LivePosition extends PoolDescriptor {
   lastRegularCloseUsd: number | null;
   liquidityEventsSupported: boolean;
   complianceMode: "paused" | "eligible";
+  strategyProfile: ApprovedStrategyProfile | null;
 }
 
 export async function getPositions() {
@@ -145,9 +148,18 @@ export async function getPositions() {
       stockSpreadPct: market?.stockSpreadPct ?? null, lastRegularCloseUsd: market?.lastRegularCloseUsd ?? null,
       liquidityEventsSupported: market?.liquidityEventsSupported ?? false,
       complianceMode: pool.assetClass === "tokenized_stock" && !policy.allowTokenizedStocksLive ? "paused" : "eligible",
+      strategyProfile: policy.strategyProfiles?.[pool.address] ?? null,
     };
   });
   return { positions, updatedAt: runtime.updatedAt };
+}
+
+export function getStrategistView() {
+  return {
+    dossier: getStrategistDossier(),
+    providerStatus: getStrategistProviderStatus(),
+    activeProfiles: runtimeStore.readPolicy().strategyProfiles ?? {},
+  };
 }
 
 let replayAudits: Promise<Map<string, AuditEntry>> | undefined;

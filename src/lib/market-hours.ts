@@ -40,12 +40,23 @@ const labelTime = new Intl.DateTimeFormat("en-US", {
   timeZoneName: "short",
 });
 
+// Replays revisit the same hourly timestamps and session boundaries across pools and walk-forward offsets.
+const EASTERN_CACHE_LIMIT = 20_000;
+const easternCache = new Map<number, { date: number; clockMs: number }>();
 function easternParts(tsMs: number) {
+  const cached = easternCache.get(tsMs);
+  if (cached) return cached;
   const parts = Object.fromEntries(localTime.formatToParts(tsMs).map(({ type, value }) => [type, value]));
-  return {
+  const result = {
     date: Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)),
     clockMs: (Number(parts.hour) * 3600 + Number(parts.minute) * 60 + Number(parts.second)) * 1000,
   };
+  if (easternCache.size >= EASTERN_CACHE_LIMIT) {
+    const oldest = easternCache.keys().next().value;
+    if (oldest !== undefined) easternCache.delete(oldest);
+  }
+  easternCache.set(tsMs, result);
+  return result;
 }
 
 // Civil dates use a UTC midnight as a sortable day identifier.
@@ -97,6 +108,8 @@ function localSession(tsMs: number) {
 
 /** Returns regular-session boundaries and a classification in US Eastern time. */
 export function getUsMarketSession(tsMs: number): MarketSessionState {
+  const cached = sessionCache.get(tsMs);
+  if (cached) return { ...cached };
   const { date, session } = localSession(tsMs);
   const isOpen = session === "regular";
   const open = easternTimestamp(date, openMinute);
@@ -105,7 +118,7 @@ export function getUsMarketSession(tsMs: number): MarketSessionState {
   const openDate = todayTrades && tsMs < open ? date : adjacentTradingDay(date, 1);
   const closeDate = todayTrades && tsMs < close ? date : openDate;
 
-  return {
+  const result = {
     session,
     isOpen,
     minutesUntilClose: isOpen ? Math.ceil((close - tsMs) / minuteMs) : null,
@@ -114,7 +127,15 @@ export function getUsMarketSession(tsMs: number): MarketSessionState {
     nextCloseIso: new Date(easternTimestamp(closeDate, closeMinute(closeDate))).toISOString(),
     etLabel: labelTime.format(tsMs),
   };
+  if (sessionCache.size >= EASTERN_CACHE_LIMIT) {
+    const oldest = sessionCache.keys().next().value;
+    if (oldest !== undefined) sessionCache.delete(oldest);
+  }
+  sessionCache.set(tsMs, result);
+  return { ...result };
 }
+
+const sessionCache = new Map<number, MarketSessionState>();
 
 export function isUsRegularOpen(tsMs: number): boolean {
   return localSession(tsMs).session === "regular";

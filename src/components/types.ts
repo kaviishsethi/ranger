@@ -1,5 +1,5 @@
 // Dashboard view types, derived from the server contracts so a backend change surfaces as a type error here.
-import type { getOverview, getPositions, getReceipts, getScorecard } from "@/server/dashboard-data";
+import type { getOverview, getPositions, getReceipts, getScorecard, getStrategistView } from "@/server/dashboard-data";
 import type { runAgentCycle } from "@/server/agent-runner";
 import type { PolicyConfig } from "@/lib/types";
 
@@ -10,6 +10,11 @@ export type ReceiptsPayload = Awaited<ReturnType<typeof getReceipts>>;
 export type Receipt = ReceiptsPayload["receipts"][number];
 export type RunResult = Awaited<ReturnType<typeof runAgentCycle>>;
 export type Policy = PolicyConfig;
+export type StrategistPayload = ReturnType<typeof getStrategistView>;
+export type StrategistDossier = NonNullable<StrategistPayload["dossier"]>;
+export type StrategistProposal = StrategistDossier["proposals"][number];
+export type PortfolioHypothesis = StrategistDossier["portfolio"][number];
+export type ScreenedPool = StrategistDossier["screening"]["pools"][number];
 type FullScorecard = Awaited<ReturnType<typeof getScorecard>>;
 export type AuditEntry = FullScorecard["mistakesAudit"]["topWins"][number];
 export type WeekendAggregate = FullScorecard["weekendGapReport"]["aggregate"];

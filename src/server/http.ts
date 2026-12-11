@@ -1,12 +1,15 @@
 export async function request(endpoint: string, init: RequestInit = {}): Promise<Response> {
+  const timeout = AbortSignal.timeout(15_000);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   try {
     return await fetch(endpoint, {
       ...init,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(15_000),
+      signal,
     });
   } catch {
+    init.signal?.throwIfAborted();
     throw new Error(`${new URL(endpoint).hostname} request failed`);
   }
 }

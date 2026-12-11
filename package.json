@@ -17,7 +17,9 @@
     "data:validate": "tsx scripts/validate-snapshot.ts",
     "replay:run": "tsx scripts/run-replay.ts",
     "agent:run": "tsx scripts/run-agent.ts",
-    "privy:setup": "tsx scripts/privy-setup.ts"
+    "privy:setup": "tsx scripts/privy-setup.ts",
+    "strategist:run": "tsx scripts/strategist.ts run",
+    "strategist:verify": "tsx scripts/strategist.ts verify"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

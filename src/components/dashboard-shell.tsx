@@ -12,7 +12,7 @@ import { PositionsView, sessionMeta } from "./positions-view";
 import { ReceiptsView } from "./receipts-view";
 import { ScorecardView } from "./scorecard-view";
 import { focusable, markOpener, returnFocus } from "./slide-over";
-import type { AuditEntry, Overview, Policy, PositionsPayload, Receipt, ReceiptsPayload, RunResult, Scorecard } from "./types";
+import type { AuditEntry, Overview, Policy, PositionsPayload, Receipt, ReceiptsPayload, RunResult, Scorecard, StrategistPayload } from "./types";
 import { buttonClass, CoinGeckoCredit, fetchJson, SwitchControl, toneDot } from "./ui";
 import { parseView, type View } from "./view";
 
@@ -76,6 +76,7 @@ export function DashboardShell(props: {
   positions: PositionsPayload;
   receipts: ReceiptsPayload;
   scorecard: Scorecard;
+  strategist: StrategistPayload;
   policy: Policy;
   initialView: View;
   initialPool: string | null;
@@ -84,6 +85,7 @@ export function DashboardShell(props: {
 }) {
   const [overview, setOverview] = useState(props.overview);
   const [positions, setPositions] = useState(props.positions);
+  const [strategist, setStrategist] = useState(props.strategist);
   const [view, setView] = useState<View>(props.initialView);
   // Each view remembers its own pool: Receipts filters by it, Scorecard charts it.
   const [receiptsPool, setReceiptsPool] = useState(props.initialView === "receipts" ? props.initialPool : null);
@@ -302,9 +304,10 @@ export function DashboardShell(props: {
     });
     setReceiptsGen(gen);
     try {
-      const [nextOverview, nextPositions] = await Promise.all([
+      const [nextOverview, nextPositions, nextStrategist] = await Promise.all([
         fetchJson<Overview>("/api/overview"),
         fetchJson<PositionsPayload>("/api/positions"),
+        fetchJson<StrategistPayload>("/api/strategist"),
       ]);
       if (gen !== refreshGen.current) return;
       if (id > applied.current.overview) {
@@ -312,6 +315,7 @@ export function DashboardShell(props: {
         setOverview(nextOverview);
       }
       setPositions(nextPositions);
+      setStrategist(nextStrategist);
     } catch {
       // Only the newest refresh may report; an older failure is superseded by whatever followed it.
       if (gen === refreshGen.current) setRefresh({ status: "failed", cause });
@@ -380,7 +384,7 @@ export function DashboardShell(props: {
     ? execution.allowTokenizedStocksLive ? "Live · Signing" : "Live · Crypto"
     : execution.ownerConfigured ? "Mainnet · Propose" : "Mainnet · Live";
   const executionTitle = live
-    ? "Privy signs and submits agent transactions on Solana mainnet"
+    ? "Privy signs prepared agent transactions under the allowlist policy; signing only, never broadcasts automatically"
     : execution.ownerConfigured
       ? "Checks read Solana mainnet and build unsigned transactions for the owner wallet"
       : "Checks read Solana mainnet; set SOLANA_OWNER_PUBKEY to build unsigned transactions";
@@ -534,9 +538,11 @@ export function DashboardShell(props: {
         <Tabs.Panel value="scorecard" data-view="scorecard" className="outline-none">
           <ScorecardView
             scorecard={props.scorecard}
+            strategist={strategist}
             pool={scorecardPool}
             onPoolChange={(pool) => go({ view: "scorecard", pool, receipt: null }, "replace")}
             onInspect={inspectAudit}
+            onStrategistUpdated={() => refreshView("policy")}
           />
         </Tabs.Panel>
       </main>

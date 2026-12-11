@@ -1,5 +1,63 @@
 import { TRACKED_POOLS } from "../lib/pools";
-import type { PolicyConfig, PoolDescriptor, RunMode } from "../lib/types";
+import { POLICY_BOUNDS } from "../lib/policy-bounds";
+import type { PolicyConfig, PoolDescriptor, PoolPolicyOverrides, RunMode, StrategyProfileId } from "../lib/types";
+
+export const DEFAULT_MAX_EXIT_COST_BPS = 100;
+export const STRATEGY_PROFILE_IDS = ["liquid_major", "anchored_rwa", "thin_route", "unproven"] as const satisfies readonly StrategyProfileId[];
+export const NUMERIC_POOL_OVERRIDE_FIELDS = [
+  "maxCapitalPerPoolUsd", "minRebalanceIntervalSec", "maxSwapCostBps", "volatilityLookbackHours", "rangeSigmaMultiplier",
+  "minHalfWidthPct", "maxHalfWidthPct", "maxClosedSpreadPct", "minDailyVolumeUsd", "maxExitCostBps",
+] as const;
+
+export class PolicyOverrideError extends Error {}
+
+export function validatePoolOverrides(overrides: unknown, ownerPolicy: PolicyConfig): PoolPolicyOverrides {
+  if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) {
+    throw new PolicyOverrideError("Pool overrides must be an object");
+  }
+  const valid: PoolPolicyOverrides = {};
+  for (const [key, value] of Object.entries(overrides)) {
+    const field = NUMERIC_POOL_OVERRIDE_FIELDS.find((name) => name === key);
+    if (field) {
+      const [min, max, integer] = POLICY_BOUNDS[field];
+      if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max ||
+          (integer && !Number.isInteger(value))) {
+        throw new PolicyOverrideError(`${field} must be ${integer ? "an integer" : "a number"} between ${min} and ${max}`);
+      }
+      valid[field] = value;
+    } else if (key === "droughtExitMode" && (value === "sell_to_usdc" || value === "exit_cost_aware")) {
+      valid.droughtExitMode = value;
+    } else if (key === "enforceExitCapacity" && typeof value === "boolean") {
+      valid.enforceExitCapacity = value;
+    } else {
+      throw new PolicyOverrideError(`Invalid pool override ${key}`);
+    }
+  }
+  const effective = { ...ownerPolicy, ...valid };
+  const ownerExitCap = ownerPolicy.maxExitCostBps ?? DEFAULT_MAX_EXIT_COST_BPS;
+  const effectiveExitCap = effective.maxExitCostBps ?? ownerExitCap;
+  if (effective.maxCapitalPerPoolUsd > ownerPolicy.maxCapitalPerPoolUsd ||
+      effective.maxSwapCostBps > ownerPolicy.maxSwapCostBps ||
+      effective.minRebalanceIntervalSec < ownerPolicy.minRebalanceIntervalSec ||
+      effective.maxClosedSpreadPct > ownerPolicy.maxClosedSpreadPct ||
+      effective.minDailyVolumeUsd < ownerPolicy.minDailyVolumeUsd ||
+      effectiveExitCap > ownerExitCap ||
+      (ownerPolicy.enforceExitCapacity === true && valid.enforceExitCapacity === false)) {
+    throw new PolicyOverrideError("Pool overrides may only tighten owner safety limits");
+  }
+  if (effective.minHalfWidthPct > effective.maxHalfWidthPct) {
+    throw new PolicyOverrideError("minHalfWidthPct must be no greater than maxHalfWidthPct");
+  }
+  return valid;
+}
+
+export function resolveEffectivePolicy(policy: PolicyConfig, poolAddress: string): PolicyConfig {
+  const profile = Object.hasOwn(policy.strategyProfiles ?? {}, poolAddress) ? policy.strategyProfiles?.[poolAddress] : undefined;
+  if (!profile) return policy;
+  const { strategyProfiles: _profiles, ...owner } = policy;
+  void _profiles;
+  return { ...owner, ...validatePoolOverrides(profile.overrides, owner) };
+}
 
 /** Owner policy. Every engine decision reads its limits from here. */
 export const DEFAULT_POLICY: Readonly<PolicyConfig> = Object.freeze({

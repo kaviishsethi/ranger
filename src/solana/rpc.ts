@@ -8,14 +8,14 @@ export function getSolanaRpcUrl() {
   return "https://api.mainnet-beta.solana.com";
 }
 
-export function createSolanaConnection() {
+export function createSolanaConnection(signal?: AbortSignal) {
   return new Connection(getSolanaRpcUrl(), {
     commitment: "confirmed",
     disableRetryOnRateLimit: true,
     fetch: (input, init) => fetch(input, {
       ...init,
       cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),
     }),
   });
 }

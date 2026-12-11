@@ -514,3 +514,55 @@ describe("tokenized-stock market hours", () => {
     expect(agentEquityUsd(step.nextState, 154.5, 1)).toBeCloseTo(step.marks.preActionEquityUsd, 6);
   });
 });
+
+describe("exit-cost-aware positions", () => {
+  const now = sec("2026-12-07T17:00:00Z");
+  const healthy = frame(SOL_USDC, path(now, new Array(30).fill(100)));
+  const dry = frame(SOL_USDC, path(now + hour, new Array(30).fill(100), 10));
+  const aware = { ...policy, droughtExitMode: "exit_cost_aware" as const };
+  const open = () => evaluatePositionStep(createAgentState(SOL_USDC.address, 10_000), healthy, policy).nextState;
+
+  it("keeps inventory on a cheap drought exit and does not sell it on repeated drought signals", () => {
+    const position = open();
+    const step = evaluatePositionStep(position, dry, aware);
+    expect(step.action.kind).toBe("exit_danger");
+    expect(step.receipt?.reason).toMatch(/idle tokens, no swap \(full exit .* bps vs 100 bps limit\)/);
+    expect(step.nextState.idle).not.toBeNull();
+    expect(step.nextState.ledger.swapCostsUsd).toBe(position.ledger.swapCostsUsd);
+    const later = frame(SOL_USDC, path(now + 2 * hour, new Array(30).fill(100), 10));
+    expect(evaluatePositionStep(step.nextState, later, aware).action.kind).toBe("hold");
+    expect(evaluatePositionStep(position, dry, policy).nextState.idle).toBeNull();
+  });
+
+  it("sells thin-route droughts and directional shocks even while tokens are idle", () => {
+    const position = open();
+    const thin = evaluatePositionStep(position, { ...dry, poolTvlUsd: 1_000 }, aware);
+    expect(thin.receipt?.reason).toMatch(/to USDC.*full exit .* bps vs 100 bps limit/);
+    expect(thin.nextState.idle).toBeNull();
+    const idle = evaluatePositionStep(position, dry, aware).nextState;
+    const shock = frame(SOL_USDC, path(now + 2 * hour, [...new Array(29).fill(100), 70], 10));
+    const collapse = evaluatePositionStep(idle, shock, aware);
+    expect(collapse.signals.dangers.map(({ kind }) => kind)).toContain("drawdown_illiquid");
+    expect(collapse.receipt?.reason).toMatch(/idle tokens to USDC/);
+    expect(collapse.nextState.idle).toBeNull();
+  });
+
+  it("gates discretionary entry by the full exit cost and uses the approved pool override", () => {
+    const state = createAgentState(SOL_USDC.address, 10_000, { x: 50, y: 5000 });
+    const thin = { ...healthy, poolTvlUsd: 10_000 };
+    expect(evaluatePositionStep(state, thin, policy).action.kind).toBe("open");
+    const step = evaluatePositionStep(state, thin, {
+      ...policy,
+      strategyProfiles: {
+        [SOL_USDC.address]: {
+          profileId: "thin_route", proposalId: "strict_exit", title: "Strict exit", overrides: {
+            enforceExitCapacity: true, maxExitCostBps: 5,
+          },
+          snapshotSha256: "a".repeat(64), ownerPolicySha256: "c".repeat(64), scorecardSha256: "b".repeat(64), approvedAt: new Date(0).toISOString(),
+        },
+      },
+    });
+    expect(step.receipt?.memo).toMatch(/\|exit_capacity$/);
+    expect(step.nextState.idle).toEqual(state.idle);
+  });
+});

@@ -25,9 +25,9 @@ function parseToken(value: unknown, field: string): PoolToken {
   };
 }
 
-export async function fetchMeteoraPool(poolAddress: string): Promise<SourceResult<MeteoraPool>> {
+export async function fetchMeteoraPool(poolAddress: string, signal?: AbortSignal): Promise<SourceResult<MeteoraPool>> {
   const endpoint = `https://dlmm.datapi.meteora.ag/pools/${encodeURIComponent(poolAddress)}`;
-  const response = await request(endpoint);
+  const response = await request(endpoint, { signal });
   const pool = readObject(await readJson(response, endpoint), "Meteora pool");
   const config = readObject(pool.pool_config, "Meteora pool config");
   const volume = readObject(pool.volume, "Meteora volume");

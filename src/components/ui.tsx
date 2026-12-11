@@ -165,13 +165,19 @@ export function SelectChevron() {
   return <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-ink-soft" />;
 }
 
-/** Small ledger tag (Dead, Stock). */
-export function Tag({ children, tone = "plain" }: { children: ReactNode; tone?: "plain" | "amber" }) {
+/** Small ledger tag (Dead, Stock, Tier, Verdict). */
+export function Tag({ children, tone = "plain" }: { children: ReactNode; tone?: "plain" | "amber" | "sage" | "rose" }) {
+  const toneClass = {
+    plain: "border-line bg-ground text-ink-soft",
+    amber: "border-[#d9c49a] bg-amber-wash text-amber",
+    sage: "border-[#b9cbb0] bg-sage-wash text-green-deep",
+    rose: "border-[#e2bdb3] bg-rose-wash text-coral-deep",
+  }[tone];
   return (
     <span
       className={clsx(
         "inline-flex h-[22px] shrink-0 items-center rounded-[4px] border px-1.5 text-[12.5px] font-semibold leading-none whitespace-nowrap",
-        tone === "plain" ? "border-line bg-ground text-ink-soft" : "border-[#d9c49a] bg-amber-wash text-amber",
+        toneClass,
       )}
     >
       {children}

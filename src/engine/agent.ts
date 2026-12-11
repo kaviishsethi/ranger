@@ -4,10 +4,10 @@ import type {
   AgentAction, AgentActionKind, AgentReceipt, EvidenceItem, MarketFrame, MarketSessionState, PolicyConfig,
 } from "../lib/types";
 import {
-  type ClPosition, type SwapVenue, type TokenAmounts, estimateBarFeeUsd, halfWidthPctOf, impermanentLossUsd, isInRange,
+  type ClPosition, type SwapVenue, type TokenAmounts, estimateBarFeeUsd, fullExitCostBps, halfWidthPctOf, impermanentLossUsd, isInRange,
   openPosition, positionAmounts, positionValueUsd, repositionCost, swapDepthUsd, valueUsd,
 } from "./lp-math";
-import { validateLiveEligibility } from "./policy";
+import { DEFAULT_MAX_EXIT_COST_BPS, resolveEffectivePolicy, validateLiveEligibility } from "./policy";
 import { type DangerKind, type DangerSignal, type SignalReport, evaluateSignals, sig } from "./signals";
 import { type BinRange, type RangeTarget, binIdToPrice, closedHoursWidenFactor, snapRangeToBins, targetHalfWidthPct } from "./volatility";
 
@@ -50,6 +50,8 @@ export interface AgentState {
   position: ManagedPosition | null;
   // Withdrawn but unswapped tokens (weekend parks and dislocation exits).
   idle: TokenAmounts | null;
+  // Inventory outside the deployment cap, tracked at mark but excluded from trades.
+  reserve?: TokenAmounts;
   cashUsd: number;
   statusSince: number | null;
   lastRebalanceAt: number | null;
@@ -96,7 +98,8 @@ export function createAgentState(poolAddress: string, capitalUsd: number, initia
 
 export function agentEquityUsd(state: AgentState, price: number, quoteUsd: number): number {
   return (state.position ? positionValueUsd(state.position, price, quoteUsd) : 0) +
-    (state.idle ? valueUsd(state.idle, price, quoteUsd) : 0) + state.cashUsd + state.ledger.feesUsd;
+    (state.idle ? valueUsd(state.idle, price, quoteUsd) : 0) +
+    (state.reserve ? valueUsd(state.reserve, price, quoteUsd) : 0) + state.cashUsd + state.ledger.feesUsd;
 }
 
 /** Where a tokenized-stock pool stands against the NYSE/Nasdaq session at a decision time. */
@@ -116,9 +119,10 @@ export function stockMarketRule(tsMs: number, policy: PolicyConfig): {
 
 const money = (value: number) => `$${value.toLocaleString("en-US", { maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2 })}`;
 const price = (value: number) => Number(value.toPrecision(6)).toString();
-const etTime = (iso: string) => new Intl.DateTimeFormat("en-US", {
+const etTimeFormat = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit",
-}).format(Date.parse(iso)) + " ET";
+});
+const etTime = (iso: string) => etTimeFormat.format(Date.parse(iso)) + " ET";
 
 function cloneState(state: AgentState): AgentState {
   return {
@@ -155,6 +159,7 @@ interface Plan {
   from: TokenAmounts;
   inventoryUsd: number;
   cashUsed: number;
+  reserve?: TokenAmounts;
   target: RangeTarget;
   range: BinRange;
   costUsd: number;
@@ -168,10 +173,17 @@ function plan(ctx: Context, closedFactor: number): Plan | null {
   const { s, frame, policy, P, q, venue } = ctx;
   let from: TokenAmounts;
   let cashUsed = 0;
+  let reserve: TokenAmounts | undefined;
   if (s.position) {
     from = positionAmounts(s.position, P);
   } else {
     from = s.idle ?? ZERO;
+    const idleUsd = valueUsd(from, P, q);
+    if (s.reserve && idleUsd - policy.maxCapitalPerPoolUsd > 1e-8) {
+      const share = policy.maxCapitalPerPoolUsd / idleUsd;
+      reserve = { x: from.x * (1 - share), y: from.y * (1 - share) };
+      from = { x: from.x * share, y: from.y * share };
+    }
     cashUsed = Math.max(0, Math.min(s.cashUsd, policy.maxCapitalPerPoolUsd - valueUsd(from, P, q)));
   }
   const inventoryUsd = valueUsd(from, P, q) + cashUsed;
@@ -192,7 +204,7 @@ function plan(ctx: Context, closedFactor: number): Plan | null {
   }
   const draft = positionAmounts(openPosition(inventoryUsd, P, range.lowerPrice, range.upperPrice, q), P);
   const costUsd = repositionCost(from, draft, P, q, venue).costUsd;
-  return { from, inventoryUsd, cashUsed, target, range, costUsd, costBps: 10_000 * costUsd / inventoryUsd };
+  return { from, inventoryUsd, cashUsed, reserve, target, range, costUsd, costBps: 10_000 * costUsd / inventoryUsd };
 }
 
 function applyPlan(ctx: Context, p: Plan, widened: boolean) {
@@ -201,6 +213,7 @@ function applyPlan(ctx: Context, p: Plan, widened: boolean) {
   const position = openPosition(p.inventoryUsd - p.costUsd, P, p.range.lowerPrice, p.range.upperPrice, q);
   s.position = { ...position, lowerBinId: p.range.lowerBinId, upperBinId: p.range.upperBinId, openedAt: frame.ts, widened };
   s.idle = null;
+  if (p.reserve) s.reserve = { x: (s.reserve?.x ?? 0) + p.reserve.x, y: (s.reserve?.y ?? 0) + p.reserve.y };
   s.cashUsd -= p.cashUsed;
   s.ledger.swapCostsUsd += p.costUsd;
   s.lastRebalanceAt = frame.ts;
@@ -208,13 +221,20 @@ function applyPlan(ctx: Context, p: Plan, widened: boolean) {
 }
 
 /** Pulls the position (and any idle tokens) out; optionally sells everything to USDC. */
-function withdraw(ctx: Context, toUsdc: boolean) {
-  const { s, P, q, venue } = ctx;
+function managedTokens({ s, P }: Context) {
   let tokens = s.idle ?? ZERO;
   if (s.position) {
-    s.ledger.realizedIlUsd += impermanentLossUsd(s.position, P, q);
     const amounts = positionAmounts(s.position, P);
     tokens = { x: tokens.x + amounts.x, y: tokens.y + amounts.y };
+  }
+  return tokens;
+}
+
+function withdraw(ctx: Context, toUsdc: boolean) {
+  const { s, P, q, venue } = ctx;
+  const tokens = managedTokens(ctx);
+  if (s.position) {
+    s.ledger.realizedIlUsd += impermanentLossUsd(s.position, P, q);
     s.position = null;
   }
   const value = valueUsd(tokens, P, q);
@@ -262,6 +282,15 @@ function enter(ctx: Context, kind: "open" | "reenter_open", closedFactor: number
     return skip(ctx, blocked,
       `${lead} blocked: entry swaps would cost ${p.costBps.toFixed(1)} bps of ${money(p.inventoryUsd)} (cap ${policy.maxSwapCostBps} bps).`);
   }
+  if (policy.enforceExitCapacity) {
+    const { q, venue } = ctx;
+    const position = openPosition(p.inventoryUsd - p.costUsd, P, p.range.lowerPrice, p.range.upperPrice, q);
+    const costBps = fullExitCostBps(positionAmounts(position, P), P, q, venue);
+    const limit = policy.maxExitCostBps ?? DEFAULT_MAX_EXIT_COST_BPS;
+    if (costBps > limit) {
+      return skip(ctx, "exit_capacity", `${lead} blocked: full exit would cost ${costBps.toFixed(1)} bps (cap ${limit} bps).`);
+    }
+  }
   applyPlan(ctx, p, closedFactor > 1);
   s.status = "active";
   s.statusSince = frame.ts;
@@ -270,18 +299,31 @@ function enter(ctx: Context, kind: "open" | "reenter_open", closedFactor: number
     p.inventoryUsd - p.costUsd);
 }
 
-function exitDanger(ctx: Context, exits: DangerSignal[]): Decision {
+function dangerExitPlan(ctx: Context, exits: DangerSignal[]) {
+  const sellSignals = exits.filter(({ kind }) => !WITHDRAW_ONLY_DANGERS.has(kind));
+  if (ctx.policy.droughtExitMode === "exit_cost_aware" && sellSignals.length > 0 &&
+      sellSignals.every(({ kind }) => kind === "volume_drought")) {
+    const { P, q, venue } = ctx;
+    const cost = fullExitCostBps(managedTokens(ctx), P, q, venue);
+    const limit = ctx.policy.maxExitCostBps ?? DEFAULT_MAX_EXIT_COST_BPS;
+    return { toUsdc: cost > limit, explanation: `full exit ${cost.toFixed(1)} bps vs ${limit} bps limit` };
+  }
+  return { toUsdc: sellSignals.length > 0 };
+}
+
+function exitDanger(ctx: Context, exits: DangerSignal[], plan = dangerExitPlan(ctx, exits)): Decision {
   const { s, frame } = ctx;
-  const toUsdc = exits.some((d) => !WITHDRAW_ONLY_DANGERS.has(d.kind));
+  const { toUsdc, explanation } = plan;
   const hadPosition = s.position !== null;
   const { valueUsd: value, costUsd } = withdraw(ctx, toUsdc);
   s.status = "exited";
   s.statusSince = frame.ts;
   const what = hadPosition ? `Exited ${money(value)}` : `Sold ${money(value)} of idle tokens`;
-  const where = toUsdc ? `to USDC (swap cost ${money(costUsd)})` : "to idle tokens, no swap at a dislocated price";
+  const where = toUsdc ? `to USDC (swap cost ${money(costUsd)})`
+    : explanation ? "to idle tokens, no swap" : "to idle tokens, no swap at a dislocated price";
   return {
     kind: "exit_danger", code: exits[0].kind, capitalUsd: value - costUsd, swapCostUsd: costUsd,
-    reason: `${what} ${where}: ${exits.map((d) => d.message).join(" ")}`,
+    reason: `${what} ${where}${explanation ? ` (${explanation})` : ""}: ${exits.map((d) => d.message).join(" ")}`,
   };
 }
 
@@ -372,7 +414,10 @@ function decide(ctx: Context): Decision {
 
   if (s.status === "active") return decideActive(ctx, rule, closedFactor, exits);
   // Idle tokens left after a park or dislocation exit are sold if a collapse-type signal appears.
-  if (s.idle && exits.some((d) => !WITHDRAW_ONLY_DANGERS.has(d.kind))) return exitDanger(ctx, exits);
+  if (s.idle) {
+    const exit = dangerExitPlan(ctx, exits);
+    if (exit.toUsdc) return exitDanger(ctx, exits, exit);
+  }
   if (s.status === "parked") {
     if (rule !== "open") return hold();
     if (exits.length > 0) return skip(ctx, "reentry_blocked", `Re-entry held after the open: ${exits[0].message}`);
@@ -443,7 +488,10 @@ function decisionEvidence(ctx: Context, d: Decision): EvidenceItem {
  * then open, hold, recenter, widen, park, re-enter, exit or skip under the owner's policy.
  */
 export function evaluatePositionStep(state: AgentState, frame: MarketFrame, policy: PolicyConfig): StepResult {
+  const effective = resolveEffectivePolicy(policy, frame.pool.address);
   const s = cloneState(state);
+  if (effective.maxCapitalPerPoolUsd < policy.maxCapitalPerPoolUsd) s.reserve ??= ZERO;
+  policy = effective;
   const previousPosition = state.position ? { ...state.position } : null;
   const { bar, pool } = frame;
   const P = bar.close;

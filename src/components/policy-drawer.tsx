@@ -162,6 +162,8 @@ export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools
   // drawer; a fresh read only replaces the fields the operator has not touched.
   const [base, setBase] = useState(() => toForm(initialPolicy));
   const [form, setForm] = useState(base);
+  const [activeProfiles, setActiveProfiles] = useState(initialPolicy.strategyProfiles ?? {});
+  const [reverting, setReverting] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [load, setLoad] = useState<{ status: "idle" | "loading" | "error"; message?: string }>({ status: "idle" });
   const [error, setError] = useState<string | null>(null);
@@ -202,6 +204,7 @@ export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools
       const fresh = toForm(next);
       const previous = latest.current.base;
       setBase(fresh);
+      setActiveProfiles(next.strategyProfiles ?? {});
       // Field by field, at arrival time: untouched fields take the stored value, edited ones keep the edit.
       setForm((draft) => rebase(draft, previous, fresh));
       settle({ status: "idle" });
@@ -260,9 +263,11 @@ export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools
     const work = fetchJson<Policy>("/api/policy", { method: "PUT", body: JSON.stringify(patch) });
     pendingSave.current = work;
     try {
-      const saved = toForm(await work);
+      const returned = await work;
+      const saved = toForm(returned);
       const next = rebase(latest.current.form, submitted, saved);
       setBase(saved);
+      setActiveProfiles(returned.strategyProfiles ?? {});
       setForm(next);
       onSaved();
       if (same(next, saved)) {
@@ -291,7 +296,26 @@ export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools
     }
   }
 
+  async function revertProfile(poolAddress: string, proposalId: string, scorecardSha256: string, poolName: string) {
+    if (reverting) return;
+    setReverting(poolAddress);
+    try {
+      const result = await fetchJson<{ policy: Policy }>("/api/strategist/apply", {
+        method: "POST",
+        body: JSON.stringify({ poolAddress, proposalId, scorecardSha256, action: "remove" }),
+      });
+      setActiveProfiles(result.policy.strategyProfiles ?? {});
+      onSaved();
+      toast.success(`Reverted ${poolName} to base policy`);
+    } catch (caught) {
+      toast.error("Could not revert profile", { description: (caught as Error).message });
+    } finally {
+      setReverting(null);
+    }
+  }
+
   const allowedCount = form.allowed.length;
+  const profileEntries = Object.entries(activeProfiles);
 
   return (
     <SlideOver
@@ -356,7 +380,7 @@ export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools
             <StatusDot tone={execution.privyConfigured ? "sage" : "hollow"}>{execution.privyConfigured ? "Configured, revocable" : "Not configured"}</StatusDot>
           </StatusRow>
           <StatusRow label="Live trading">
-            <StatusDot tone={execution.liveTradingEnabled ? "sage" : "hollow"}>{execution.liveTradingEnabled ? "Enabled" : "Off"}</StatusDot>
+            <StatusDot tone={execution.liveTradingEnabled ? "sage" : "hollow"}>{execution.liveTradingEnabled ? "Enabled (signing only, no broadcast)" : "Off (unsigned proposals)"}</StatusDot>
           </StatusRow>
           <ToggleRow
             label="Allow tokenized-stock proposals"
@@ -365,6 +389,35 @@ export function PolicyDrawer({ open, onOpenChange, onSaved, initialPolicy, pools
             onChange={(checked) => edit((prev) => ({ ...prev, allowTokenizedStocksLive: checked }))}
           />
         </section>
+
+        {profileEntries.length > 0 && (
+          <section aria-labelledby="policy-profiles" className="flex flex-col">
+            <h3 id="policy-profiles" className="m-0 mb-1.5 font-display text-[22px] leading-[1.2] font-semibold text-ink">
+              Verified strategist overrides
+            </h3>
+            {profileEntries.map(([poolAddress, profile]) => {
+              const poolName = pools.find((p) => p.address === poolAddress)?.name ?? poolAddress.slice(0, 8);
+              return (
+                <div key={poolAddress} className={clsx(rowClass, "flex-wrap sm:flex-nowrap")}>
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="text-[15px] font-semibold text-ink">{poolName}</span>
+                    <span className="text-[13px] leading-[1.4] text-muted">
+                      {profile.title} · sha256 {profile.scorecardSha256.slice(0, 10)}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className={buttonClass.secondary}
+                    disabled={reverting !== null}
+                    onClick={() => void revertProfile(poolAddress, profile.proposalId, profile.scorecardSha256, poolName)}
+                  >
+                    {reverting === poolAddress ? "Reverting…" : "Revert"}
+                  </button>
+                </div>
+              );
+            })}
+          </section>
+        )}
 
         {groups.map((group) => (
           <fieldset key={group.title} className="m-0 flex flex-col border-0 p-0">

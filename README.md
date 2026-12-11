@@ -15,10 +15,18 @@ Use Node **22.18 or later**. Replay and the dashboard can use the committed, imm
 
 ```sh
 npm install
-npm run data:validate && npm run replay:run && npm test
+npm run data:validate && npm run replay:run && npm run strategist:verify && npm test
 ```
 
-This checks the snapshot's SHA-256 hashes, reruns the deterministic 11-pool replay, and runs all 89 unit tests.
+This checks the snapshot's SHA-256 hashes, reruns the deterministic 11-pool replay, verifies the committed [AI Strategist dossier](data/strategist/v1/dossier.json), and runs all 128 unit and integration tests—fully offline with no API keys required.
+
+To run the AI Strategist offline or with an LLM key (`OPENCODE_GO_API_KEY` for OpenCode Go `deepseek-v4.1-flash`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` in `.env.local`; see [`.env.example`](.env.example)):
+
+```sh
+npm run strategist:run -- --mode=offline
+# Or live tool-use exploration when ANTHROPIC_API_KEY or OPENAI_API_KEY is set:
+npm run strategist:run -- --mode=live
+```
 
 For a single read-only check against live market data across all 11 pools, copy the example environment file and set `COINGECKO_API_KEY` in `.env.local`.
 
@@ -36,7 +44,7 @@ Set `SOLANA_OWNER_PUBKEY` to discover the wallet’s active classic DLMM positio
 npm run agent:run -- --mode=propose
 ```
 
-Start the dashboard with `npm run dev` or `npm run build && npm start`, then open [localhost:3000](http://localhost:3000). **Positions** shows the tracked ranges, **Receipts** shows the evidence behind decisions and any unsigned proposals, and **Scorecard** compares replay performance with both baselines.
+Start the dashboard with `npm run dev` or `npm run build && npm start`, then open [localhost:3000](http://localhost:3000). **Positions** shows tracked ranges and the **Discover pools** screening workflow, **Receipts** shows the evidence behind decisions and any unsigned or signed proposals, and **Scorecard** compares replay performance with both baselines alongside the **AI Strategist & walk-forward verification** ledger.
 
 ## How CoinGecko API is used
 
@@ -49,7 +57,7 @@ The [CoinGecko Pro client](src/server/coingecko.ts) uses `https://pro-api.coinge
 | `/onchain/networks/solana/pools/{addr}/trades` | Read recent trades for volume and buy/sell pressure. |
 | `/onchain/networks/solana/pools/{addr}/trades/range` | Sample trades from historical windows for the replay. |
 | `/onchain/networks/solana/pools/{addr}/liquidity_events` | Detect liquidity outflows and reconstruct historical DLMM Pro TVL from add/remove events. |
-| `/onchain/networks/solana/tokens/{mint}/pools` | Discover and compare Meteora pools for a token. |
+| `/onchain/networks/solana/tokens/{mint}/pools` | Discover, screen, and rank candidate Meteora pools for a token (live or via committed snapshot fallback). |
 | `/rwas/{id}` | Capture tokenized-stock metadata and market prices at snapshot time. |
 | `/insights` | Attach matching notes to receipts as optional context for market moves. |
 
@@ -70,7 +78,39 @@ Market data provided by the [CoinGecko API](https://www.coingecko.com/en/api).
 | Privy | [`scripts/privy-setup.ts`](scripts/privy-setup.ts) creates a revocable Key Quorum and an allowlist policy for Meteora, Jupiter, Memo, and required helper instructions. The owner attaches the signer and policy to their wallet. |
 
 - **`propose`** is the default. It checks Solana mainnet pools, records the observed or evaluated position, and prepares unsigned Meteora, Jupiter, and SPL Memo transactions as needed. When owner policy disables stock execution, stock proposals carry only the unsigned receipt memo.
-- **`live`** requires eligible pools, `LIVE_TRADING_ENABLED=true`, and a configured Privy signer and policy. Privy signs prepared transactions with the owner wallet key. Position opens can still need additional position signatures. The runner performs signing only. [Agent runner](src/server/agent-runner.ts)
+- **`live`** requires eligible pools, `LIVE_TRADING_ENABLED=true`, and a configured Privy signer and policy. Privy signs prepared transactions with the owner wallet key under the allowlist policy. Position opens can still need additional position signatures. **The runner performs signing only and never broadcasts transactions automatically.** [Agent runner](src/server/agent-runner.ts)
+
+## AI Strategist, pool discovery, and walk-forward verification
+
+Ranger layers an auditable **AI Strategist & Pool Discovery** workflow on top of its deterministic LP engine while preserving a hard safety boundary:
+
+- **Strict separation of concerns.** The strategist (`src/server/strategist.ts`, `src/server/strategist-llm.ts`) researches regimes, screens candidate Meteora pools (`src/server/pool-screener.ts`), diagnoses replay mistakes on the **60% training split** during live LLM runs, proposes bounded per-pool policy overrides, and explains decisions. Every proposal is independently scored out-of-sample by the deterministic verifier (`src/replay/verifier.ts`) and bounded by [`POLICY_BOUNDS`](src/lib/policy-bounds.ts) with tightening-only owner safety limits (`maxCapitalPerPoolUsd`, `maxSwapCostBps`, `minRebalanceIntervalSec`, `maxClosedSpreadPct`, `minDailyVolumeUsd`, `maxExitCostBps`, and `enforceExitCapacity`). Installed profiles store `ownerPolicySha256` and are automatically invalidated if the owner edits base policy. An LLM can never construct transactions, bypass Privy allowlists, or activate unverified overrides.
+- **Provider-agnostic live tool-use + offline reproducibility.** Native `fetch` adapters support OpenCode Go (`OPENCODE_GO_API_KEY`, defaulting to `https://opencode.ai/zen/go/v1` and `deepseek-v4.1-flash`), Anthropic (`ANTHROPIC_API_KEY`), and OpenAI-compatible (`OPENAI_API_KEY`, optional `STRATEGIST_BASE_URL`, `STRATEGIST_MODEL`) tool-use APIs with strict turn/tool/timeout budgets and five read-only deterministic tools (`inspect_pool_regime`, `inspect_mistakes_audit`, `screen_candidate_pools`, `simulate_strategy_proposal`, `read_coingecko_insights`). Without an LLM key, Ranger evaluates a fixed offline benchmark suite and verifies the committed [`data/strategist/v1/dossier.json`](data/strategist/v1/dossier.json) with explicit provenance labels (`live_llm`, `committed_dossier`, `deterministic_fallback`).
+- **Anti-overfitting walk-forward gates.** Every candidate is tested on chronological **60% train / 40% held-out test** splits, identical starting endowments, **7 test start offsets** (0–144h, requiring at least 2 distinct outcomes, nonzero default offset noise, and ≤1 synthetic start), a **single-day jackknife concentration check** (edge must survive removing the single best day and exceed offset noise), a **$100 per-pool max drawdown tolerance**, independent dead-pool protection checks, and **0.25× / 4× depth stress tests** for exit-cost rules. Pools with fewer than **720 observed candles in both train and test** or fewer than **2 changed test decisions** (including NVDAx/USDC at 328 real train candles, DLMM Pro #1 at 56 real test candles, DLMM Pro #2 at 29, and MELANIA/TRUMP at 629) are marked `insufficient_sample` and can veto on safety failures but never approve.
+
+Across **66 evaluated pool×hypothesis scorecards** in [`data/strategist/v1/dossier.json`](data/strategist/v1/dossier.json), **0 pool overrides were approved**, **19 were rejected**, **47 had insufficient sample**, **1 hypothesis (`closed_spread_5pct`) was blocked before replay by tightening-only owner safety bounds**, and **all 6 uniform portfolio-wide hypotheses were rejected**. Rather than rubber-stamping fragile single-event or synthetic-start wins, Ranger keeps all pools on base owner policy until a candidate clears every held-out gate:
+
+### Portfolio-wide hypotheses tested and rejected (honest anti-overfitting audit)
+
+| Portfolio-wide hypothesis | Train Δ (60%) | Test OOS Δ (40%) | Full period Δ | Failed gates |
+| --- | ---: | ---: | ---: | --- |
+| Exit-cost-aware drought handling (`maxExitCostBps: 100`) | +$1,635.08 | −$148.41 | +$983.63 | OOS edge, drawdown, depth 0.25×/4× |
+| Drought handling + exit-capacity gate | +$1,742.35 | +$529.76 | +$1,071.50 | Drawdown (+$273.79 NVDAx/SOL, +$351.79 TSLAx/SOL > $100 cap), depth 0.25×/4× |
+| 3σ volatility ranges (`rangeSigmaMultiplier: 3`) | +$156.92 | −$1,256.96 | −$593.07 | OOS edge, drawdown |
+| 48h rebalance cooldown (`minRebalanceIntervalSec: 172800`) | +$1,957.11 | −$442.98 | +$1,410.07 | OOS edge, drawdown |
+| 1.5% tightened closed spread (`maxClosedSpreadPct: 1.5`) | +$251.50 | −$8.26 | +$135.47 | OOS edge |
+| 96h volatility lookback (`volatilityLookbackHours: 96`) | −$489.79 | +$180.72 | +$30.34 | OOS edge, train consistency |
+| 5% widened closed spread (`maxClosedSpreadPct: 5`) | — | — | — | Blocked before replay (`Pool overrides may only tighten owner safety limits`) |
+
+### Tracked pool screening summary (trailing 30-day causal rubric, base fee only)
+
+`GET /api/pools/discover?scope=tracked` (offline) and `GET /api/pools/discover?mint=<mint>&mode=auto` (live CoinGecko + Meteora enrichment with snapshot fallback) rank Meteora pools using trailing 30-day base fees (excluding Meteora dynamic fees) versus concentrated ±10% quadratic LVR, modeled exit capacity at 100 bps, real-candle coverage (requiring ≥75% for recommendation), pool age, DLMM Pro liquidity-event support, and risk flags:
+
+| Tier | Tracked pools |
+| --- | --- |
+| **Recommended** | NVDAx / SOL (91, Fee/LVR 1.28×), cbBTC / SOL (88, Fee/LVR 1.14×) |
+| **Watchlist** | SOL / USDC (75, base-fee-only 30d Fee/LVR 0.49×), SOL / USDC 10bp (74), TSLAx / SOL (72, high exit cost), NVDAx / USDC (71), SOL / USDC DLMM Pro #2 (60, short history / thin TVL) |
+| **Avoid** | SOL / USDC DLMM Pro #1 (57, liquidity outflow / short history), AMZNx / SOL (39, chronic drought / stale prints), MELANIA / TRUMP (0, dead pool), CRCLx / SOL (0, dead pool) |
 
 ## Replay results
 

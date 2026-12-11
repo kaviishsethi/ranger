@@ -1,14 +1,23 @@
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { AgentState } from "../engine/agent";
-import { DEFAULT_POLICY } from "../engine/policy";
+import { DEFAULT_POLICY, STRATEGY_PROFILE_IDS, validatePoolOverrides } from "../engine/policy";
 import { POLICY_BOUNDS } from "../lib/policy-bounds";
 import { getPoolByAddress } from "../lib/pools";
-import type { AgentReceipt, EvidenceItem, PolicyConfig } from "../lib/types";
+import type { AgentReceipt, ApprovedStrategyProfile, EvidenceItem, PolicyConfig } from "../lib/types";
 import type { UnsignedPayload } from "../solana/rpc";
 import { isObject } from "./http";
+
+function canonicalOwnerPolicySha256(policy: PolicyConfig): string {
+  const { strategyProfiles: _profiles, ...owner } = policy;
+  void _profiles;
+  return createHash("sha256").update(JSON.stringify(owner, (_key, entry: unknown) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return entry;
+    return Object.fromEntries(Object.entries(entry).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+  })).digest("hex");
+}
 
 export type ExecutionMode = "propose" | "live";
 
@@ -55,6 +64,8 @@ export class RuntimeInputError extends Error {}
 export class RuntimeConflictError extends Error {}
 export class LiveExecutionError extends Error {}
 
+const sha256 = /^[0-9a-f]{64}$/;
+
 type StoredRuntimeReceipt = Omit<RuntimeReceipt, "mode"> & { mode: ExecutionMode | "simulate" };
 
 function normalizeReceipt({ mode, ...receipt }: StoredRuntimeReceipt): RuntimeReceipt {
@@ -75,12 +86,20 @@ function poolList(key: string, value: unknown): string[] {
 export function applyPolicyUpdate(policy: PolicyConfig, update: unknown): PolicyConfig {
   if (!isObject(update)) throw new RuntimeInputError("Policy must be a JSON object");
   const next = { ...policy, allowedPoolAddresses: [...policy.allowedPoolAddresses] };
+  if (policy.strategyProfiles) next.strategyProfiles = { ...policy.strategyProfiles };
   let add: string[] = [];
   let remove: string[] = [];
   for (const [key, value] of Object.entries(update)) {
-    if (key === "allowTokenizedStocksLive") {
-      if (typeof value !== "boolean") throw new RuntimeInputError("allowTokenizedStocksLive must be a boolean");
-      next.allowTokenizedStocksLive = value;
+    if (key === "strategyProfiles") {
+      throw new RuntimeInputError("Use the strategist apply endpoint to install a verified profile");
+    } else if (key === "removeStrategyProfiles") {
+      for (const address of poolList(key, value)) delete next.strategyProfiles?.[address];
+    } else if (key === "droughtExitMode") {
+      if (value !== "sell_to_usdc" && value !== "exit_cost_aware") throw new RuntimeInputError("Invalid droughtExitMode");
+      next.droughtExitMode = value;
+    } else if (key === "allowTokenizedStocksLive" || key === "enforceExitCapacity") {
+      if (typeof value !== "boolean") throw new RuntimeInputError(`${key} must be a boolean`);
+      next[key] = value;
     } else if (key === "allowedPoolAddresses") {
       next.allowedPoolAddresses = poolList(key, value);
     } else if (key === "allowedPoolsAdd") {
@@ -109,7 +128,44 @@ export function applyPolicyUpdate(policy: PolicyConfig, update: unknown): Policy
   if (next.minHalfWidthPct > next.maxHalfWidthPct) {
     throw new RuntimeInputError("minHalfWidthPct must be no greater than maxHalfWidthPct");
   }
+  if (next.strategyProfiles) {
+    const ownerHash = canonicalOwnerPolicySha256(next);
+    const active: Record<string, ApprovedStrategyProfile> = {};
+    for (const [address, profile] of Object.entries(next.strategyProfiles)) {
+      if (profile.ownerPolicySha256 !== ownerHash) continue;
+      try {
+        active[address] = { ...profile, overrides: validatedOverrides(profile.overrides, next) };
+      } catch {
+        // Invalidate profiles whose bounds are no longer valid under the updated owner policy.
+      }
+    }
+    if (Object.keys(active).length > 0) next.strategyProfiles = active;
+    else delete next.strategyProfiles;
+  }
   return next;
+}
+
+function validatedOverrides(overrides: unknown, policy: PolicyConfig) {
+  try {
+    return validatePoolOverrides(overrides, policy);
+  } catch (error) {
+    throw new RuntimeInputError(error instanceof Error ? error.message : "Invalid strategy profile overrides");
+  }
+}
+
+function readStrategyProfile(address: string, value: unknown, policy: PolicyConfig): ApprovedStrategyProfile {
+  if (!getPoolByAddress(address) || !isObject(value)) throw new RuntimeInputError("Invalid stored strategy profile");
+  const { profileId, proposalId, title, overrides, snapshotSha256, ownerPolicySha256, scorecardSha256, approvedAt } = value;
+  const id = STRATEGY_PROFILE_IDS.find((id) => id === profileId);
+  if (!id || typeof proposalId !== "string" || !proposalId || typeof title !== "string" || !title ||
+      typeof snapshotSha256 !== "string" || !sha256.test(snapshotSha256) ||
+      typeof ownerPolicySha256 !== "string" || !sha256.test(ownerPolicySha256) ||
+      typeof scorecardSha256 !== "string" || !sha256.test(scorecardSha256) ||
+      typeof approvedAt !== "string" || !Number.isFinite(Date.parse(approvedAt))) {
+    throw new RuntimeInputError("Invalid stored strategy approval metadata");
+  }
+  return { profileId: id, proposalId, title, overrides: validatedOverrides(overrides, policy),
+    snapshotSha256, ownerPolicySha256, scorecardSha256, approvedAt };
 }
 
 function readText(file: string): string | null {
@@ -177,6 +233,7 @@ export function createRuntimeStore(root = path.resolve("data/runtime")) {
   const stateFile = path.join(root, "state.json");
   const receiptsFile = path.join(root, "receipts.jsonl");
   const policyFile = path.join(root, "policy.json");
+  const strategistFile = path.join(root, "strategist.json");
   const lockDir = path.join(root, ".write-lock");
 
   function readState(): RuntimeState {
@@ -200,7 +257,23 @@ export function createRuntimeStore(root = path.resolve("data/runtime")) {
     const text = readText(policyFile);
     const overrides: unknown = text ? JSON.parse(text) : {};
     if (!isObject(overrides)) throw new RuntimeInputError("Stored policy must be a JSON object");
-    return applyPolicyUpdate(DEFAULT_POLICY, overrides);
+    const { strategyProfiles, ...base } = overrides;
+    const policy = applyPolicyUpdate(DEFAULT_POLICY, base);
+    if (strategyProfiles !== undefined) {
+      if (!isObject(strategyProfiles)) throw new RuntimeInputError("Stored strategyProfiles must be an object");
+      const ownerHash = canonicalOwnerPolicySha256(policy);
+      const validProfiles: Record<string, ApprovedStrategyProfile> = {};
+      for (const [address, raw] of Object.entries(strategyProfiles)) {
+        try {
+          const parsed = readStrategyProfile(address, raw, policy);
+          if (parsed.ownerPolicySha256 === ownerHash) validProfiles[address] = parsed;
+        } catch {
+          // Ignore legacy or stale stored profiles that no longer match the current owner policy.
+        }
+      }
+      if (Object.keys(validProfiles).length > 0) policy.strategyProfiles = validProfiles;
+    }
+    return policy;
   }
 
   async function writeLocked<T>(write: () => T): Promise<T> {
@@ -242,6 +315,39 @@ export function createRuntimeStore(root = path.resolve("data/runtime")) {
       const policy = applyPolicyUpdate(readPolicy(), update);
       atomicWrite(policyFile, JSON.stringify(policy, null, 2) + "\n");
       return policy;
+    }),
+    readStrategistDossier: (): unknown => {
+      const text = readText(strategistFile);
+      return text ? JSON.parse(text) : null;
+    },
+    writeStrategistDossier: (dossier: unknown, signal?: AbortSignal) => writeLocked(() => {
+      signal?.throwIfAborted();
+      atomicWrite(strategistFile, JSON.stringify(dossier, null, 2) + "\n");
+    }),
+    updateStrategyProfile: (
+      address: string, profile: ApprovedStrategyProfile | null, verifiedOwnerPolicy?: PolicyConfig,
+      proposalId?: string, scorecardSha256?: string,
+    ): Promise<PolicyConfig> => writeLocked(() => {
+      const policy = readPolicy();
+      const { strategyProfiles, ...owner } = policy;
+      const profiles = { ...strategyProfiles };
+      if (profile) {
+        if (!verifiedOwnerPolicy || JSON.stringify(owner) !== JSON.stringify(verifiedOwnerPolicy)) {
+          throw new RuntimeConflictError("Owner policy changed during verification. Run the strategist again.");
+        }
+        profiles[address] = readStrategyProfile(address, profile, policy);
+      } else {
+        if (proposalId && profiles[address]?.proposalId !== proposalId) {
+          throw new RuntimeConflictError("The active strategy profile has changed.");
+        }
+        if (scorecardSha256 && profiles[address]?.scorecardSha256 !== scorecardSha256) {
+          throw new RuntimeConflictError("The active strategy profile has changed.");
+        }
+        delete profiles[address];
+      }
+      const next = Object.keys(profiles).length ? { ...owner, strategyProfiles: profiles } : owner;
+      atomicWrite(policyFile, JSON.stringify(next, null, 2) + "\n");
+      return next;
     }),
     commitCycle: (previous: RuntimeState, policy: PolicyConfig, patch: {
       updatedAt: string;

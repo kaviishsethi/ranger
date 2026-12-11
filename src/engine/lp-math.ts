@@ -242,3 +242,8 @@ export function repositionCost(
     costUsd: xLeg.costUsd + yResidualUsd * venue.quoteConversionRate,
   };
 }
+
+export function fullExitCostBps(tokens: TokenAmounts, price: number, quoteUsd: number, venue: SwapVenue): number {
+  const value = valueUsd(tokens, price, quoteUsd);
+  return value > 0 ? 10_000 * repositionCost(tokens, { x: 0, y: 0 }, price, quoteUsd, venue).costUsd / value : 0;
+}

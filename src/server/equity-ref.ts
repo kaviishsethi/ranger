@@ -40,11 +40,11 @@ function parseYahooBars(body: unknown): EquityRefBar[] {
   }).sort((a, b) => a.ts - b.ts);
 }
 
-export async function fetchYahooEquityBars(ticker: string): Promise<SourceResult<EquityRefBar[]>> {
+export async function fetchYahooEquityBars(ticker: string, signal?: AbortSignal): Promise<SourceResult<EquityRefBar[]>> {
   const symbol = ticker.trim().toUpperCase();
   if (!symbol) throw new Error("A Yahoo Finance equity ticker is required");
   const endpoint = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1h&range=1y&includePrePost=true`;
-  const response = await request(endpoint, { headers: { "user-agent": "Mozilla/5.0" } });
+  const response = await request(endpoint, { headers: { "user-agent": "Mozilla/5.0" }, signal });
   return {
     data: parseYahooBars(await readJson(response, endpoint)),
     endpoint,

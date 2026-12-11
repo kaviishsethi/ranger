@@ -89,7 +89,7 @@ export interface MarketSessionState {
 
 export type RunMode = "replay" | "live";
 
-export interface PolicyConfig {
+export interface BasePolicyConfig {
   allowedPoolAddresses: string[];
   maxCapitalPerPoolUsd: number;
   minRebalanceIntervalSec: number;
@@ -107,14 +107,44 @@ export interface PolicyConfig {
   minDailyVolumeUsd: number;
 }
 
+export type DroughtExitMode = "sell_to_usdc" | "exit_cost_aware";
+export type StrategyProfileId = "liquid_major" | "anchored_rwa" | "thin_route" | "unproven";
+
+export interface PoolPolicyOverrides extends Partial<Pick<BasePolicyConfig,
+  "maxCapitalPerPoolUsd" | "minRebalanceIntervalSec" | "maxSwapCostBps" | "volatilityLookbackHours" |
+  "rangeSigmaMultiplier" | "minHalfWidthPct" | "maxHalfWidthPct" | "maxClosedSpreadPct" | "minDailyVolumeUsd"
+>> {
+  maxExitCostBps?: number;
+  droughtExitMode?: DroughtExitMode;
+  enforceExitCapacity?: boolean;
+}
+
+export interface ApprovedStrategyProfile {
+  profileId: StrategyProfileId;
+  proposalId: string;
+  title: string;
+  overrides: PoolPolicyOverrides;
+  snapshotSha256: string;
+  ownerPolicySha256: string;
+  scorecardSha256: string;
+  approvedAt: string;
+}
+
+export interface PolicyConfig extends BasePolicyConfig, Pick<PoolPolicyOverrides,
+  "maxExitCostBps" | "droughtExitMode" | "enforceExitCapacity"
+> {
+  strategyProfiles?: Record<string, ApprovedStrategyProfile>;
+}
+
 /**
  * A PUT /api/policy body. Every field is optional; `allowedPoolAddresses` replaces the whole list, while
  * `allowedPoolsAdd` / `allowedPoolsRemove` change single pools against the latest stored list, so two operators
  * toggling different pools never undo each other.
  */
-export type PolicyPatch = Partial<PolicyConfig> & {
+export type PolicyPatch = Partial<Omit<PolicyConfig, "strategyProfiles">> & {
   allowedPoolsAdd?: string[];
   allowedPoolsRemove?: string[];
+  removeStrategyProfiles?: string[];
 };
 
 export interface PositionState {

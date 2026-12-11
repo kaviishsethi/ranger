@@ -1,3 +1,4 @@
+import { validatePoolOverrides } from "../src/engine/policy";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -230,4 +231,33 @@ describe("execution policy", () => {
     expect(connection.sendRawTransaction).not.toHaveBeenCalled();
     expect(connection.simulateTransaction).not.toHaveBeenCalled();
   });
+});
+
+describe("per-pool strategy overrides", () => {
+  it("rejects loosened owner limits and crossed range bounds", () => {
+    for (const overrides of [
+      { maxCapitalPerPoolUsd: 10_001 }, { maxSwapCostBps: 51 }, { minRebalanceIntervalSec: 43_199 },
+      { maxClosedSpreadPct: 2.6 }, { minDailyVolumeUsd: 499 }, { maxExitCostBps: 101 },
+      { minHalfWidthPct: 26 }, { maxExitCostBps: 1_001 }, { droughtExitMode: "sell" },
+      { allowTokenizedStocksLive: true }, { enforceExitCapacity: "true" },
+    ]) expect(() => validatePoolOverrides(overrides, DEFAULT_POLICY)).toThrow();
+    expect(() => validatePoolOverrides({ enforceExitCapacity: false }, { ...DEFAULT_POLICY, enforceExitCapacity: true })).toThrow();
+    expect(validatePoolOverrides({ maxCapitalPerPoolUsd: 5000, maxExitCostBps: 0, maxClosedSpreadPct: 1.5, minDailyVolumeUsd: 600 }, DEFAULT_POLICY))
+      .toEqual({ maxCapitalPerPoolUsd: 5000, maxExitCostBps: 0, maxClosedSpreadPct: 1.5, minDailyVolumeUsd: 600 });
+  });
+});
+
+it("keeps legacy owner policies readable, validates enforceExitCapacity, and rejects direct profile installation", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ranger-policy-profiles-"));
+  try {
+    await fs.writeFile(path.join(root, "policy.json"), '{"maxCapitalPerPoolUsd":2000}\n');
+    const store = createRuntimeStore(root);
+    expect(store.readPolicy()).toEqual({ ...DEFAULT_POLICY, maxCapitalPerPoolUsd: 2000 });
+    await expect(store.updatePolicy({ strategyProfiles: { [cryptoPool.address]: {} } })).rejects.toThrow(/verified profile/);
+    await expect(store.updatePolicy({ maxExitCostBps: 1001 })).rejects.toThrow(/maxExitCostBps/);
+    await expect(store.updatePolicy({ enforceExitCapacity: "yes" })).rejects.toThrow(/enforceExitCapacity must be a boolean/);
+    expect(await store.updatePolicy({ removeStrategyProfiles: [cryptoPool.address] })).toEqual(store.readPolicy());
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });

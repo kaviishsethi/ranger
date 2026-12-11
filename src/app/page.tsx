@@ -2,7 +2,7 @@ import { DashboardShell } from "@/components/dashboard-shell";
 import { trimScorecard } from "@/components/types";
 import { parseView } from "@/components/view";
 import { TRACKED_POOLS } from "@/lib/pools";
-import { getOverview, getPositions, getReceipts, getScorecard } from "@/server/dashboard-data";
+import { getOverview, getPositions, getReceipts, getScorecard, getStrategistView } from "@/server/dashboard-data";
 import { runtimeStore } from "@/server/runtime-store";
 
 // Reads the replay artifacts and runtime state on each request: first paint needs no client fetch,
@@ -31,12 +31,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
     getReceipts(receiptsQuery),
     getScorecard(),
   ]);
+  const strategist = getStrategistView();
   return (
     <DashboardShell
       overview={overview}
       positions={positions}
       receipts={receipts}
       scorecard={trimScorecard(scorecard)}
+      strategist={strategist}
       policy={runtimeStore.readPolicy()}
       initialView={view}
       initialPool={pool}

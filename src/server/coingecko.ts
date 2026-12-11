@@ -25,6 +25,7 @@ export interface PoolOhlcvOptions {
   currency?: Currency;
   token?: "base" | "quote";
   includeEmptyIntervals?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface PagedOhlcvOptions extends PoolOhlcvOptions {
@@ -94,9 +95,26 @@ const MAX_CG_IN_FLIGHT = 4;
 let cgInFlight = 0;
 const cgWaiters: (() => void)[] = [];
 
-async function withCoinGeckoSlot<T>(fn: () => Promise<T>): Promise<T> {
+async function withCoinGeckoSlot<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  signal?.throwIfAborted();
   while (cgInFlight >= MAX_CG_IN_FLIGHT) {
-    await new Promise<void>((resolve) => cgWaiters.push(resolve));
+    await new Promise<void>((resolve, reject) => {
+      const ready = () => {
+        signal?.removeEventListener("abort", aborted);
+        resolve();
+      };
+      const aborted = () => {
+        const index = cgWaiters.indexOf(ready);
+        if (index !== -1) cgWaiters.splice(index, 1);
+        reject(signal?.reason);
+      };
+      cgWaiters.push(ready);
+      signal?.addEventListener("abort", aborted, { once: true });
+    });
+    if (signal?.aborted) {
+      cgWaiters.shift()?.();
+      signal.throwIfAborted();
+    }
   }
   cgInFlight++;
   try {
@@ -107,17 +125,18 @@ async function withCoinGeckoSlot<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function requestCoinGecko(endpoint: string): Promise<Response> {
+async function requestCoinGecko(endpoint: string, signal?: AbortSignal): Promise<Response> {
   const key = process.env.COINGECKO_API_KEY?.trim();
   if (!key) throw new Error("COINGECKO_API_KEY is required for CoinGecko Pro requests");
 
   for (let attempt = 0; ; attempt++) {
     let response: Response;
     try {
-      response = await withCoinGeckoSlot(() => request(endpoint, { headers: { "x-cg-pro-api-key": key } }));
+      response = await withCoinGeckoSlot(() => request(endpoint, { headers: { "x-cg-pro-api-key": key }, signal }), signal);
     } catch (error) {
+      signal?.throwIfAborted();
       if (attempt === 3) throw error;
-      await delay(250 * 2 ** attempt);
+      await delay(250 * 2 ** attempt, undefined, { signal });
       continue;
     }
     const retryable = response.status === 429 || response.status >= 500;
@@ -128,7 +147,7 @@ async function requestCoinGecko(endpoint: string): Promise<Response> {
       ? Number(retryAfter) * 1000
       : Date.parse(retryAfter ?? "") - Date.now();
     await response.body?.cancel().catch(() => undefined);
-    await delay(Math.min(10_000, Math.max(250 * 2 ** attempt, wait || 0)));
+    await delay(Math.min(10_000, Math.max(250 * 2 ** attempt, wait || 0)), undefined, { signal });
   }
 }
 
@@ -136,9 +155,10 @@ async function get<T>(
   path: string,
   params: Query,
   parse: (body: unknown) => T,
+  signal?: AbortSignal,
 ): Promise<SourceResult<T>> {
   const endpoint = buildEndpoint(path, params);
-  const response = await requestCoinGecko(endpoint);
+  const response = await requestCoinGecko(endpoint, signal);
   const body = await readJson(response, endpoint);
   return { data: parse(body), endpoint, fetchedAt: new Date().toISOString() };
 }
@@ -207,7 +227,7 @@ export function fetchPoolOhlcv(
     currency,
     token: opts.token,
     include_empty_intervals: opts.includeEmptyIntervals,
-  }, (body) => parseOhlcv(body, currency));
+  }, (body) => parseOhlcv(body, currency), opts.signal);
 }
 
 export function fetchPoolOhlcvPaged(
@@ -335,7 +355,7 @@ export async function fetchPoolTradesRange(
 }
 
 export async function fetchLiquidityEvents(
-  poolAddress: string, opts: LiquidityEventsOptions = {},
+  poolAddress: string, opts: LiquidityEventsOptions = {}, signal?: AbortSignal,
 ): Promise<LiquidityEventsResult> {
   const endpoint = buildEndpoint(`${poolPath(poolAddress)}/liquidity_events`, {
     kind: opts.kind,
@@ -343,7 +363,7 @@ export async function fetchLiquidityEvents(
     cursor: opts.cursor,
     per_page: opts.perPage,
   });
-  const response = await requestCoinGecko(endpoint);
+  const response = await requestCoinGecko(endpoint, signal);
   const { status } = response;
   const fetchedAt = new Date().toISOString();
   if (status === 400) {
@@ -358,7 +378,7 @@ export async function fetchLiquidityEvents(
   return { supported: true, status, events: events.sort(chronological), endpoint, fetchedAt };
 }
 
-export function fetchTokenTopPools(mintAddress: string, page?: number) {
+export function fetchTokenTopPools(mintAddress: string, page?: number, signal?: AbortSignal) {
   return get(`${solana}/tokens/${encodeURIComponent(mintAddress)}/pools`, {
     page,
     include: "base_token,quote_token,dex",
@@ -368,7 +388,7 @@ export function fetchTokenTopPools(mintAddress: string, page?: number) {
       pools: readArray(payload.data, "CoinGecko top pools list").map(parsePool),
       included: parseIncluded(payload.included),
     };
-  });
+  }, signal);
 }
 
 function parseRwaAsset(value: unknown): RwaAsset {

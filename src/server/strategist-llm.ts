@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isObject } from "./http";
 
 type ProviderName = "anthropic" | "openai";
@@ -13,6 +14,18 @@ type ProviderEnv = Record<string, string | undefined>;
 const OPENCODE_GO_BASE_URL = "https://opencode.ai/zen/go/v1";
 const OPENCODE_GO_DEFAULT_MODEL = "deepseek-v4.1-flash";
 
+function openCodeHeaders(url: string): Record<string, string> {
+  try {
+    const host = new URL(url).hostname;
+    if (host === "opencode.ai" || host.endsWith(".opencode.ai")) {
+      return { "user-agent": "ranger/1.0", "x-opencode-session": randomUUID() };
+    }
+  } catch {
+    // Fall back to default headers.
+  }
+  return {};
+}
+
 function getProvider(env: ProviderEnv): ProviderConfig | null {
   const model = env.STRATEGIST_MODEL?.trim();
   const baseUrl = env.STRATEGIST_BASE_URL?.trim();
@@ -22,21 +35,23 @@ function getProvider(env: ProviderEnv): ProviderConfig | null {
   if (baseUrl && (openai || opencode)) {
     const key = openai || opencode!;
     const clean = baseUrl.replace(/\/+$/, "");
+    const url = `${clean}/chat/completions`;
     const isNativeOpenAi = /^https:\/\/api\.openai\.com(\/|$)/i.test(clean);
     return {
       provider: "openai",
       model: model || (opencode && !openai ? OPENCODE_GO_DEFAULT_MODEL : "gpt-5.4-mini"),
-      url: `${clean}/chat/completions`,
-      headers: { Authorization: `Bearer ${key}` },
+      url,
+      headers: { Authorization: `Bearer ${key}`, ...openCodeHeaders(url) },
       useMaxTokens: !isNativeOpenAi,
     };
   }
   if (opencode) {
+    const url = `${OPENCODE_GO_BASE_URL}/chat/completions`;
     return {
       provider: "openai",
       model: model || OPENCODE_GO_DEFAULT_MODEL,
-      url: `${OPENCODE_GO_BASE_URL}/chat/completions`,
-      headers: { Authorization: `Bearer ${opencode}` },
+      url,
+      headers: { Authorization: `Bearer ${opencode}`, ...openCodeHeaders(url) },
       useMaxTokens: true,
     };
   }
@@ -108,9 +123,9 @@ export interface StrategistTool {
 const MAX_TURNS = 8;
 const MAX_TOOL_CALLS = 7;
 const MAX_SIMULATIONS = 3;
-const MAX_PROVIDER_MS = 8_000;
+const MAX_PROVIDER_MS = 25_000;
 const MAX_TOOL_MS = 6_000;
-const MAX_RUN_MS = 35_000;
+const MAX_RUN_MS = 90_000;
 const MAX_PROVIDER_BYTES = 1_048_576;
 
 interface ToolCall { id: string; name: string; args: unknown }

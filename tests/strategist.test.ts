@@ -111,7 +111,7 @@ describe("LLM tool loop", () => {
     const fetcher = vi.fn<typeof fetch>().mockImplementation(() => new Promise(() => {}));
     const provider = expect(runStrategistToolLoop({ ...options, tools: [tool], fetcher, env: anthropic }))
       .rejects.toMatchObject({ code: "timeout", message: expect.stringContaining("Provider") });
-    await vi.advanceTimersByTimeAsync(8_000);
+    await vi.advanceTimersByTimeAsync(25_000);
     await provider;
 
     fetcher.mockResolvedValueOnce(anthropicCalls(1));
@@ -123,10 +123,10 @@ describe("LLM tool loop", () => {
 
     let round = 0;
     fetcher.mockImplementation(() => new Promise((resolve) =>
-      setTimeout(() => resolve(anthropicCalls(1, "inspect", {}, round++)), 5_100)));
+      setTimeout(() => resolve(anthropicCalls(1, "inspect", {}, round++)), 16_000)));
     const total = expect(runStrategistToolLoop({ ...options, tools: [tool], fetcher, env: anthropic }))
       .rejects.toMatchObject({ code: "timeout", message: expect.stringContaining("Strategist run") });
-    await vi.advanceTimersByTimeAsync(35_000);
+    await vi.advanceTimersByTimeAsync(90_000);
     await total;
   });
 });

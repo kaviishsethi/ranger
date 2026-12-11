@@ -5,6 +5,8 @@ import {
   COMMITTED_DOSSIER_PATH, DOSSIER_SIZE_BUDGET, generateCommittedDossier, runStrategist, verifyCommittedDossier,
 } from "../src/server/strategist";
 
+if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
+
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (command === "verify" && !args.length) {

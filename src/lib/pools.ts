@@ -6,7 +6,7 @@ const nvda = { address: "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh", symbol: "
 const classic = { dex: "meteora-dlmm" } as const;
 const crypto = { ...classic, category: "crypto", assetClass: "crypto" } as const;
 const stock = { ...classic, category: "tokenized_stock", assetClass: "tokenized_stock" } as const;
-const solUsd = { tokenX: sol, tokenY: usdc, pairInUsd: true };
+export const solUsd = { tokenX: sol, tokenY: usdc, pairInUsd: true };
 const pro = { ...solUsd, dex: "meteora-dlmm-pro", category: "dlmm_pro", assetClass: "crypto" } as const;
 
 export const SOL_USD_REF_POOL = "HTvjzsfX3yU6BUodCjZ5vZkUrAxMDTrBs3CJaq43ashR";

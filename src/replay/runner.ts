@@ -51,6 +51,7 @@ interface InsightsFile extends SourceProvenance {
 }
 
 export interface Snapshot {
+  researchOnly?: true;
   dir: string;
   manifest: SnapshotManifest;
   manifestSha256: string;

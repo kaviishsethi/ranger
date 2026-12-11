@@ -34,6 +34,19 @@ export function walletKey(value: unknown) {
   throw new RuntimeInputError("Invalid Solana wallet address.");
 }
 
+/** A simulation can start without a wallet. Resolve mint precision on-chain. */
+export async function simulationAsset(mint: string, signal?: AbortSignal): Promise<Holding> {
+  if (!process.env.COINGECKO_API_KEY?.trim()) throw new RuntimeInputError("New assets require live CoinGecko prices.");
+  const asset = (await assetDirectory()).assets.find(a => a.mint === mint);
+  if (!asset) throw new RuntimeInputError("Unsupported Solana product.");
+  const { value } = await createSolanaConnection(signal).getParsedAccountInfo(new PublicKey(mint));
+  if (!value || ![TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID].some(id => id.equals(value.owner)) ||
+      !("parsed" in value.data) || value.data.parsed.type !== "mint") throw new RuntimeInputError("Invalid token mint.");
+  const decimals = value.data.parsed.info.decimals;
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 15) throw new RuntimeInputError("Unsupported mint precision.");
+  return { ...asset, decimals, precisionLimited: false };
+}
+
 export async function walletHoldings(wallet: unknown, signal?: AbortSignal) {
   const owner = walletKey(wallet);
   const rpc = createSolanaConnection(signal);
@@ -166,7 +179,7 @@ export async function discover(mint: string, policy: PolicyConfig, live: boolean
       const screen = result.screening.pools.find(row => row.poolAddress === address);
       const matches = tracked?.tokenX.address === mint && base === "solana_" + mint && quote === "solana_" + tracked.tokenY.address;
       const reserve = Number(pool.attributes.reserve_in_usd);
-      const reason = !matches ? "New venue. No verified replay or owner permission."
+      const reason = !matches ? "Research only. This venue is outside the execution allowlist."
         : tracked.category === "dead" ? "Depleted liquidity."
         : !policy.allowedPoolAddresses.includes(address) || !policy.allowTokenizedStocksLive ? "Blocked by owner policy."
         : !screen || screen.tier !== "recommended" ? "Insufficient liquidity, coverage or fee evidence."

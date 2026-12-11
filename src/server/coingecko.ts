@@ -185,11 +185,11 @@ function parseIncluded(value: unknown): Record<string, unknown>[] {
     : readArray(value, "CoinGecko included resources").map((entry) => readObject(entry, "CoinGecko resource"));
 }
 
-export function fetchPoolMeta(poolAddress: string) {
+export function fetchPoolMeta(poolAddress: string, signal?: AbortSignal) {
   return get(poolPath(poolAddress), { include: "base_token,quote_token,dex" }, (body) => {
     const payload = readObject(body, "CoinGecko pool response");
     return { ...parsePool(payload.data), included: parseIncluded(payload.included) };
-  });
+  }, signal);
 }
 
 function parseOhlcv(body: unknown, currency: Currency): (OhlcvBar | TokenOhlcvBar)[] {
@@ -318,10 +318,9 @@ function parseEvents<T>(body: unknown, parse: (attributes: Record<string, unknow
 
 const chronological = (a: { ts: number }, b: { ts: number }) => a.ts - b.ts;
 
-export function fetchPoolTrades(poolAddress: string) {
+export function fetchPoolTrades(poolAddress: string, signal?: AbortSignal) {
   return get(`${poolPath(poolAddress)}/trades`, { per_page: 300 }, (body) =>
-    parseEvents(body, parseTrade).data.sort(chronological)
-  );
+    parseEvents(body, parseTrade).data.sort(chronological), signal);
 }
 
 export async function fetchPoolTradesRange(
@@ -417,7 +416,7 @@ function parseRwaAsset(value: unknown): RwaAsset {
   };
 }
 
-export function fetchRwaDetail(rwaId: string): Promise<SourceResult<RwaDetail>> {
+export function fetchRwaDetail(rwaId: string, signal?: AbortSignal): Promise<SourceResult<RwaDetail>> {
   return get(`/rwas/${encodeURIComponent(rwaId)}`, {
     tokens: true,
     tokenized_market_data: true,
@@ -429,7 +428,7 @@ export function fetchRwaDetail(rwaId: string): Promise<SourceResult<RwaDetail>> 
         ? undefined
         : readArray(asset.tokens, "CoinGecko RWA tokens").map((token) => readObject(token, "CoinGecko RWA token")),
     };
-  });
+  }, signal);
 }
 
 export function fetchRwaMarkets(assetType?: RwaAssetType) {

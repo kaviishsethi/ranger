@@ -37,6 +37,7 @@
         ],
         "ageDays": 519.13,
         "tvlUsd": 160131.08203460526,
+        "lpFeeRate": 0.0019,
         "liquidityEventsSupported": false,
         "score": 91,
         "scoreComponents": {
@@ -109,6 +110,7 @@
         ],
         "ageDays": 519.5,
         "tvlUsd": 23046.393043359283,
+        "lpFeeRate": 0.0019,
         "liquidityEventsSupported": false,
         "score": 72,
         "scoreComponents": {
@@ -184,6 +186,7 @@
         ],
         "ageDays": 295.09,
         "tvlUsd": 136241.6940456862,
+        "lpFeeRate": 0.00019,
         "liquidityEventsSupported": false,
         "score": 71,
         "scoreComponents": {
@@ -252,6 +255,7 @@
         ],
         "ageDays": 519.07,
         "tvlUsd": 12572.933133168748,
+        "lpFeeRate": 0.0019,
         "liquidityEventsSupported": false,
         "score": 39,
         "scoreComponents": {
@@ -330,6 +334,7 @@
         ],
         "ageDays": 511.44,
         "tvlUsd": 138.08054294751847,
+        "lpFeeRate": 0.0019,
         "liquidityEventsSupported": false,
         "score": 0,
         "scoreComponents": {
@@ -12216,5 +12221,5 @@
     "Training tools exclude held-out candles, trades, equity prints, liquidity events and insights. Snapshot fee and TVL inputs are fixed modeling assumptions.",
     "Offset noise is half the range of Default Policy PnL across the tested starts. Overlapping and synthetic starts can share the same mark."
   ],
-  "dossierSha256": "5c389ac59046cf919d29d809fe3b022a2a7b8b56bcd13f6a097b55d403768d7b"
+  "dossierSha256": "052b7a44434dd0e8e83579a9c4b77217a8428d2a6fcbaa173a5d871f4d850372"
 }

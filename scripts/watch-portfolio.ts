@@ -5,7 +5,8 @@ import { portfolioView, runPortfolio } from "../src/server/portfolio";
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 // One foreground process watches the plan it was started for. No private keys,
-// transaction submission, paid LLM calls or accumulating logs on disk.
+// transaction submission or accumulating logs. A pending research plan can
+// use its configured provider once when history becomes available.
 const initial = portfolioView();
 if (!initial.portfolio) {
   console.error("Start a plan in Portfolio first.");

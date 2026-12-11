@@ -17,7 +17,7 @@ export const GET = (request: Request) => apiResponse(async () => {
   }
   const { rows, caps } = await discover(mint, runtimeStore.readPolicy(), live, request.signal);
   // Preflight can identify research candidates, never approve a strategy.
-  const strategy = !assets.some(a => a.mint === mint) ? "monitor"
+  const strategy = !assets.some(a => a.mint === mint) ? "research"
     : rows.some(row => (caps.get(row.poolAddress) ?? 0) > 0) ? "test" : "idle";
   return { mint, rows, live, strategy };
 }, "Pool discovery is unavailable.", 502);

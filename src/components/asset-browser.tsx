@@ -7,7 +7,7 @@ import { AssetIcon, units } from "./portfolio-setup";
 import { buttonClass, fetchJson } from "./ui";
 import { shortAddress, type WalletState } from "./wallet";
 
-type Screen = { rows: PortfolioCandidate[]; live: boolean; strategy: "monitor" | "test" | "idle" } | "error" | "loading";
+type Screen = { rows: PortfolioCandidate[]; live: boolean; strategy: "research" | "test" | "idle" } | "error" | "loading";
 
 async function screen(mint: string, signal: AbortSignal): Promise<Screen> {
   try {
@@ -27,7 +27,7 @@ function assessment(result?: Screen) {
 }
 
 function guidance(result: Screen | undefined, replay: boolean) {
-  if (!replay) return "Monitor only. No verified replay covers this mint, so it stays outside pools.";
+  if (!replay) return "Ranger can build a historical replay for this asset and test a strategy against holding. Research leaves your balance untouched.";
   if (!result || typeof result === "string") return "Entry requires a successful pool check and a verified strategy.";
   if (result.strategy === "test") return "A pool passed screening. Set limits to test a liquidity strategy against holding before any allocation.";
   return "Stay idle. No venue cleared the liquidity, fee and policy checks for strategy testing.";
@@ -94,9 +94,9 @@ function AssetRow({ asset, holding, wallet, data, automatic }: {
       <div className="asset-choice">
         <p>{guidance(result, !!tracked)}</p>
         {!data.portfolio && (owned && data.livePrices ? <button className={buttonClass.primary} onClick={() => wallet.manage(owned)}>
-          {tracked ? "Set limits" : "Monitor asset"} <ArrowRight size={15} />
+          {tracked ? "Set limits" : "Research strategy"} <ArrowRight size={15} />
         </button> : tracked ? <button className={buttonClass.secondary} onClick={() => wallet.simulate(asset.symbol)}>Simulate {asset.symbol}</button> :
-          !wallet.address && <button className={buttonClass.secondary} onClick={wallet.open}>Connect wallet</button>)}
+          data.livePrices && <button className={buttonClass.secondary} onClick={() => wallet.research(asset)}>Research strategy</button>)}
       </div>
     </div>}
   </li>;

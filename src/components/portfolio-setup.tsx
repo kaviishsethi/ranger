@@ -41,13 +41,13 @@ export function PortfolioSetup({ data, busy, children, onStart, wallet, selectio
     heading.current?.focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
   }, [review]);
-  const asset = selection.holding ?? data.assets.find(a => a.symbol === symbol);
-  const watch = !!selection.holding && !data.assets.some(a => a.mint === selection.holding?.mint);
+  const asset = selection.holding ?? selection.product ?? data.assets.find(a => a.symbol === symbol);
+  const watch = !!asset && !data.assets.some(a => a.mint === asset.mint);
   if (!asset) return <button className={buttonClass.link} onClick={back}>Stock unavailable. Return to Explore</button>;
   const owner = selection.wallet;
   const available = owner ? wallet.balances?.[asset.mint] : undefined;
   const display = wallet.inventory?.holdings.find(item => item.mint === asset.mint)?.displayAmount;
-  const scale = 10 ** asset.decimals;
+  const scale = "decimals" in asset ? 10 ** Number(asset.decimals) : 1;
   const original = Math.round(Number(amount) * scale);
   const maxPool = watch ? 0 : Math.floor(original * deployableShare(goal));
   const blocked = owner && (!data.livePrices ? "Wallet plans require live CoinGecko prices on this installation."
@@ -57,9 +57,11 @@ export function PortfolioSetup({ data, busy, children, onStart, wallet, selectio
   const waiting = !!owner && available === undefined;
   const limits = [
     ["Quantity", units(Number(amount)) + " " + symbol],
-    ["Strategy", watch ? "Monitor only" : goals.find(g => g.id === goal)!.label],
-    ["Maximum in pools", units(maxPool / scale) + " " + symbol],
-    ["Minimum held outside pools", units((original - maxPool) / scale) + " " + symbol],
+    [watch ? "Backtest goal" : "Strategy", goals.find(g => g.id === goal)!.label],
+    ...(watch ? [["Live allocation", "None"]] : [
+      ["Maximum in pools", units(maxPool / scale) + " " + symbol],
+      ["Minimum held outside pools", units((original - maxPool) / scale) + " " + symbol],
+    ]),
     ["Stop loss", Number(stop) + "%"],
     ["Check interval", "Every " + intervalText(data.checkIntervalMs)],
   ];
@@ -71,10 +73,10 @@ export function PortfolioSetup({ data, busy, children, onStart, wallet, selectio
     <div className="plan-heading">
       <AssetIcon symbol={symbol} size={44} />
       <div>
-        <h1 ref={heading} id="heading-portfolio" tabIndex={-1}>{review ? "Review plan" : watch ? "Monitor " + symbol : "Plan for " + symbol}</h1>
+        <h1 ref={heading} id="heading-portfolio" tabIndex={-1}>{review ? "Review plan" : watch ? "Research " + symbol : "Plan for " + symbol}</h1>
         <p>{owner ? "Phantom · " + shortAddress(owner) : "Simulation · No wallet required"}</p>
       </div>
-      {!review && !owner && <select aria-label="Change stock" value={symbol} onChange={e => { setSymbol(e.target.value); setAmount(""); }}>
+      {!review && !owner && !watch && <select aria-label="Change stock" value={symbol} onChange={e => { setSymbol(e.target.value); setAmount(""); }}>
         {data.assets.map(a => <option key={a.mint}>{a.symbol}</option>)}
       </select>}
     </div>
@@ -99,7 +101,10 @@ export function PortfolioSetup({ data, busy, children, onStart, wallet, selectio
         </>}</p>}
         {review ? <>
           <dl className="limit-values">{limits.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
-          {watch ? <p className="plan-note">While Ranger is open, checks track your balance and token price. The plan locks if the monitored USD value falls by {Number(stop)}%. No swaps, sales or deposits occur.</p> : <>
+          {watch ? <>
+            <p className="plan-note">Ranger collects up to 180 days of trading history for one Meteora pool. It tests the selected design on the final 40% of history. No funds move.</p>
+            <p className="plan-note">{data.aiConfigured ? "One AI run can use your configured provider and incur charges. It receives the pool and plan limits, without your wallet address." : "No model configured. Ranger compares fixed strategy designs."}</p>
+          </> : <>
           <p className="plan-note">Checks run while Ranger is open. If the initial USD value falls by {Number(stop)}% or more, Ranger blocks new entries and proposes withdrawal. The tokens can still lose value.</p>
           <p className="plan-note">{owner ? "Ranger verifies your balance and proposes an allocation. You approve and execute any trades separately." :
             "This simulation uses " + (data.livePrices ? "live token prices" : "saved market data") + ". No funds move."}</p></>}
@@ -109,7 +114,7 @@ export function PortfolioSetup({ data, busy, children, onStart, wallet, selectio
             <label>Quantity
               <span>
                 <input data-primary-filter="" type="number" required inputMode="decimal" value={amount}
-                  min={1 / scale} max={available ?? Number.MAX_SAFE_INTEGER / scale} step={1 / scale}
+                  min={selection.product ? 1e-15 : 1 / scale} max={available ?? Number.MAX_SAFE_INTEGER / scale} step={selection.product ? "any" : 1 / scale}
                   onChange={e => setAmount(e.target.value)} placeholder="0.00" aria-label={'Quantity in ' + symbol} />
                 {symbol}
               </span>
@@ -126,10 +131,10 @@ export function PortfolioSetup({ data, busy, children, onStart, wallet, selectio
               </span>
             </label>
           </div>
-          {watch ? <p id="stop-explanation" className="plan-note">Ranger tracks the USD value of this amount and flags a drop at your limit. This mint has no verified replay. Your tokens stay in your wallet.</p> : <>
-          <p id="stop-explanation" className="plan-note">If the plan’s USD value drops by this percentage, Ranger pauses new entries and proposes withdrawal. It won’t sell your tokens.</p>
+          {watch ? <p id="stop-explanation" className="plan-note">Ranger tests this stop in replay and locks the plan if the monitored value drops by your limit. It won’t sell your tokens.</p> :
+          <p id="stop-explanation" className="plan-note">If the plan’s USD value drops by this percentage, Ranger pauses new entries and proposes withdrawal. It won’t sell your tokens.</p>}
           <fieldset>
-            <legend>Strategy</legend>
+            <legend>{watch ? "Backtest goal" : "Strategy"}</legend>
             <div className="goal-picker">
               {goals.map(option => (
                 <label key={option.id}>
@@ -140,10 +145,10 @@ export function PortfolioSetup({ data, busy, children, onStart, wallet, selectio
                 </label>
               ))}
             </div>
-          </fieldset></>}
+          </fieldset>
         </>}
         <button type="submit" className={buttonClass.primary} disabled={review && available !== undefined && Number(amount) > available}>
-          {busy ? "Finding pools…" : !review ? <>Review plan <ArrowRight size={16} aria-hidden /></> : watch ? "Start monitoring" : owner ? "Start plan" : "Start simulation"}
+          {busy ? (watch ? "Collecting history and testing…" : "Finding pools…") : !review ? <>Review plan <ArrowRight size={16} aria-hidden /></> : watch ? "Start research" : owner ? "Start plan" : "Start simulation"}
         </button>
       </fieldset>
     </form>}

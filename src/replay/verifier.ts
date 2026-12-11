@@ -225,10 +225,20 @@ function compareWindow(data: PoolFrames, baseline: PolicyConfig, candidate: Poli
   };
 }
 
+// An isolated replay can have a verified equity reference before a pool is
+// registered for execution. Live validators still require a tracked address.
+export function validateReplayOverrides(input: VerifyStrategyInput) {
+  const { snapshot, poolAddress, overrides, ownerPolicy } = input;
+  const pool = snapshot.pools.find(s => s.pool.address === poolAddress)?.pool;
+  const isolatedEquity = snapshot.researchOnly && pool?.assetClass === "tokenized_stock" &&
+    pool.equityTicker && snapshot.stockIdentities.get(pool.tokenX.address)?.ticker === pool.equityTicker;
+  return validatePoolOverrides(overrides, ownerPolicy, isolatedEquity ? undefined : poolAddress);
+}
+
 function prepare(input: VerifyStrategyInput) {
   if (input.snapshot.manifestSha256 !== input.snapshotSha256) throw new Error("Snapshot hash mismatch");
   const baseline = ownerPolicyForVerification(input.ownerPolicy);
-  const overrides = validatePoolOverrides(input.overrides, baseline, input.poolAddress);
+  const overrides = validateReplayOverrides(input);
   const candidate = { ...baseline, ...overrides };
   const lookback = Math.max(candidate.volatilityLookbackHours, baseline.volatilityLookbackHours);
   const data = framesFor(input, lookback);

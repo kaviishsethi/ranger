@@ -168,12 +168,12 @@ describe("portfolio coordination", () => {
         score: 100, tier: "recommended", reason: "", allocatedAmount: 0, currentUsd: 0, source: "" }],
     });
     await expect(run({ ...action, mint: Keypair.generate().publicKey.toBase58() })).rejects.toThrow(/supported/);
-    await expect(run({ ...action, wallet: null })).rejects.toThrow(/supported/);
+    expect(() => parsePortfolioRequest({ ...action, wallet: null })).toThrow(/supported/);
     const { portfolio } = await run(action);
     expect(portfolio).toMatchObject({ watchOnly: true, symbol: apple.symbol, idleAmount: 100, research: null, status: "idle" });
     expect(portfolio!.candidates[0].allocatedAmount).toBe(0);
     const id = portfolio!.id;
-    await expect(run({ action: "research", id })).rejects.toThrow(/replay/);
+    await expect(run({ action: "research", id })).rejects.toThrow(/automatically/);
     vi.mocked(market.inventory).mockResolvedValue(observed(92));
     const stopped = await run({ action: "check", id });
     expect(stopped.portfolio?.status).toBe("stopped");

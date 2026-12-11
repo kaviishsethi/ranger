@@ -11,7 +11,7 @@ const when = (iso: string) => `${date.format(new Date(iso))} UTC`;
 const source = { snapshot: "Saved market data", live: "Live market data", unavailable: "Market data unavailable" };
 const statusLabel = { idle: "Idle", allocated: "Allocation proposed", paused: "Paused", stopped: "Stop triggered" };
 const actionLabel = { idle: "Stay idle", open: "Open", hold: "Hold", withdraw: "Withdraw" };
-const verdict = { approved: "Approved", rejected: "Rejected", insufficient_sample: "Insufficient history", abstained: "No selection" };
+const verdict = { approved: "Passed replay checks", rejected: "Rejected", insufficient_sample: "Insufficient history", abstained: "No selection" };
 
 function Candidate({ pool, symbol }: { pool: PortfolioCandidate; symbol: string }) {
   return (
@@ -46,6 +46,7 @@ export function PortfolioPlan({ data, plan, busy, onAction, locked, resetAccess,
   const difference = plan.valueUsd - plan.holdUsd;
   const proposed = plan.candidates.reduce((sum, p) => sum + p.allocatedAmount, 0);
   const research = plan.research;
+  const history = research?.history;
   const canResearch = !plan.watchOnly && !locked && !stopped && plan.candidates.some((pool) => pool.tier !== "unverified");
   const stop = `${plan.stopLossPct}%`;
   return (
@@ -55,7 +56,7 @@ export function PortfolioPlan({ data, plan, busy, onAction, locked, resetAccess,
           <AssetIcon symbol={plan.symbol} size={44} />
           <div>
             <h1 id="heading-portfolio" tabIndex={-1}>{units(plan.amount)} {plan.symbol}</h1>
-            <p>{plan.watchOnly ? "Monitoring only" : plan.mandate === "preserve" ? "Preserve exposure" : "Maximize yield"} · {plan.mode === "model" ? "Simulation" : "Wallet analysis"}</p>
+            <p>{plan.watchOnly ? "Research only" : plan.mandate === "preserve" ? "Preserve exposure" : "Maximize yield"} · {plan.mode === "model" ? "Simulation" : "Wallet analysis"}</p>
           </div>
         </div>
         {!locked && (!stopped || (plan.mode === "wallet" && !plan.watchOnly)) && <button type="button" className={buttonClass.primary} disabled={!!busy}
@@ -106,14 +107,30 @@ export function PortfolioPlan({ data, plan, busy, onAction, locked, resetAccess,
           <ul>{plan.candidates.map((pool) => <Candidate key={pool.poolAddress} pool={pool} symbol={plan.symbol} />)}</ul>
         </> : <p className="mt-3">No pools found for {plan.symbol} at the last check.</p>}
       </section>}
-      {(canResearch || research) && <section className="plan-research">
+      {(canResearch || research) && <section className="plan-research [overflow-wrap:anywhere]">
         <div>
           <h2>Strategy research</h2>
           {research && <div className="mt-3">
             <strong>{research.poolName} · {verdict[research.verdict]}</strong>
             <p>{research.reason}</p>
-            <p>{research.mode === "ai" ? "AI analysis" : "Offline comparison"}{research.testDeltaVsHoldUsd !== null &&
+            <p>{research.mode === "ai" ? history?.model ?? "AI analysis" : history?.fallback ? "AI unavailable · Fixed designs" : "Fixed designs"}{research.testDeltaVsHoldUsd !== null &&
               ` · ${usd(research.testDeltaVsHoldUsd, { signed: true })} vs. holding in the backtest`}</p>
+            {history && <details className="mt-3">
+              <summary className="cursor-pointer font-medium text-link">View replay evidence</summary>
+              <p className="mt-2">{history.reference ? history.reference + " reference · " : "Pool prices only · "}Collected {when(history.fetchedAt)}</p>
+              <p>Training trials · {history.designs.join(" · ")}</p>
+              {history.selected && <p>Selected for testing · {history.selected}</p>}
+              {history.test && <>
+                <p>{history.trainingHours} traded hours in training · {history.testHours} in testing · 720 required in each</p>
+                <h3 className="mt-3 font-medium text-ink">Held-out profit and loss</h3>
+                <dl className="limit-values mt-2 max-w-lg">
+                  {[["Proposed strategy", history.test.strategy], ["Hold", history.test.hold],
+                    ["Static range", history.test.staticRange], ["Default policy", history.test.baseline]].map(([label, value]) =>
+                    <div key={label}><dt>{label}</dt><dd>{usd(Number(value), { signed: true })}</dd></div>)}
+                </dl>
+              </>}
+              <p className="mt-2 text-xs text-muted">Snapshot SHA-256 · {history.sha256}</p>
+            </details>}
           </div>}
           {canResearch && <p className="mt-2">{data.aiConfigured ? "Runs a one-time AI comparison. Provider charges may apply." : "Compare strategies using saved historical data."}</p>}
         </div>

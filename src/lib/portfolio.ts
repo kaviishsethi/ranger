@@ -45,6 +45,11 @@ export interface Portfolio extends Mandate {
     verdict: "approved" | "rejected" | "insufficient_sample" | "abstained";
     reason: string;
     testDeltaVsHoldUsd: number | null;
+    history?: {
+      sha256: string; fetchedAt: string; reference: string | null; fallback: string | null; model: string | null;
+      designs: string[]; selected: string | null; trainingHours: number | null; testHours: number | null;
+      test: { strategy: number; hold: number; baseline: number; staticRange: number } | null;
+    };
   } | null;
 }
 

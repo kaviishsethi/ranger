@@ -3,7 +3,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Wallet, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { Holding, WalletInventory } from "@/lib/portfolio";
+import type { Holding, ListedAsset, WalletInventory } from "@/lib/portfolio";
 import { buttonClass, fetchJson } from "./ui";
 
 type Key = { toBase58(): string };
@@ -25,7 +25,7 @@ export function shortAddress(address: string) {
   return address.slice(0, 4) + "…" + address.slice(-4);
 }
 
-type Selection = { symbol: string; wallet: string | null; holding?: Holding };
+type Selection = { symbol: string; wallet: string | null; holding?: Holding; product?: ListedAsset };
 export type WalletState = ReturnType<typeof usePhantom>;
 
 export function usePhantom() {
@@ -129,6 +129,7 @@ export function usePhantom() {
     address, inventory, balances: inventory?.balances, balanceError, selection, select, dialog, connecting, missing, error, connect, close, simulate,
     refresh: () => address && void readBalances(address),
     open: () => setDialog({}),
+    research: (product: ListedAsset) => select({ symbol: product.symbol, product, wallet: null }),
     manage: (holding: Holding) => { if (address) select({ symbol: holding.symbol, wallet: address, holding }); },
     plan: (symbol: string) => address ? select({ symbol, wallet: address }) : setDialog({ symbol }),
     disconnect: () => {

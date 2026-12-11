@@ -6,16 +6,17 @@ import type { Holding, Mandate, Portfolio, PortfolioRequest, PortfolioView } fro
 import { getPoolByAddress } from "../lib/pools";
 import type { PolicyConfig } from "../lib/types";
 import { loadSnapshot } from "../replay/runner";
-import { canonicalSha256, ownerPolicyForVerification, verifyStrategyProposal } from "../replay/verifier";
+import { canonicalSha256, evaluateTrainingOnly, ownerPolicyForVerification, verifyStrategyProposal } from "../replay/verifier";
 import { getProposalOwner } from "../solana/privy";
 import { buildUnsignedDlmmCloseTx } from "../solana/meteora-dlmm";
 import { buildUnsignedProposal } from "./agent-proposal";
 import { markOnchainPosition, proposalConfig } from "./agent-runner";
 import { createLiveMarketReader } from "./live-market";
 import { DEFAULT_SNAPSHOT_DIR } from "./pool-screener";
-import { discover, inventory, walletHoldings, walletKey, type Balances, type Discovery, type Inventory } from "./portfolio-market";
+import { discover, inventory, simulationAsset, walletHoldings, walletKey, type Balances, type Discovery, type Inventory } from "./portfolio-market";
 import { RuntimeConflictError, RuntimeInputError, runtimeStore, type RuntimeProposal } from "./runtime-store";
-import { researchMandate } from "./strategist";
+import { collectHistory, restoreHistory, HistoryError, type Archive } from "./research-history";
+import { researchDiscovered, researchMandate } from "./strategist";
 import { getStrategistProviderStatus } from "./strategist-llm";
 
 type Store = typeof runtimeStore;
@@ -23,6 +24,9 @@ type Report = Awaited<ReturnType<typeof researchMandate>>;
 export interface PortfolioRecord {
   live: boolean;
   monitored?: Holding;
+  study?: { address: string; archive: Archive; report: Awaited<ReturnType<typeof researchDiscovered>> };
+  retryAfter?: number;
+  researchMode?: "ai" | "running" | "offline";
   walletSource?: "phantom" | "model";
   revision: string;
   owner: string | null;
@@ -51,7 +55,7 @@ export function parsePortfolioRequest(input: Record<string, unknown>, monitored?
     if (Object.keys(input).length !== (Object.hasOwn(input, "wallet") ? 6 : 5) || !asset || !validAmount(amount, asset.decimals) ||
         (mandate !== "preserve" && mandate !== "yield") || typeof stopLossPct !== "number" ||
         !(stopLossPct > 0 && stopLossPct < 100) || 1 - stopLossPct / 100 === 1) {
-      throw new RuntimeInputError("Choose a supported stock, an exact positive token amount, a mandate and a stop between 0 and 100%.");
+      throw new RuntimeInputError("Choose a supported asset, an exact positive token amount, a mandate and a stop between 0 and 100%.");
     }
     const wallet = input.wallet === null ? null : Object.hasOwn(input, "wallet") ? walletKey(input.wallet).toBase58() : undefined;
     return { action, mint: asset.mint, amount, mandate, stopLossPct, ...(wallet !== undefined && { wallet }) };
@@ -65,7 +69,7 @@ function mandateOf({ mint, amount, mandate, stopLossPct }: Mandate): Mandate {
   return { mint, amount, mandate, stopLossPct };
 }
 
-function summary(poolName: string, report: Report): Portfolio["research"] {
+function summary(poolName: string, report: Report): NonNullable<Portfolio["research"]> {
   const { card } = report;
   const labels = {
     sample: "sample size", oos_edge: "held-out performance", concentration: "reliance on a single day or start date",
@@ -75,7 +79,7 @@ function summary(poolName: string, report: Report): Portfolio["research"] {
   const failed = card?.gates.filter(g => !g.passed).map(g => labels[g.id]);
   const blueprint = card?.overrides.blueprint;
   const design = blueprint ? [
-    blueprint.equitySession === "confirmed_post" ? "Hold through confirmed after-hours trading" : "Withdraw before the close",
+    !blueprint.equitySession ? "Use pool prices" : blueprint.equitySession === "confirmed_post" ? "Hold through confirmed after-hours trading" : "Withdraw before the close",
     blueprint.entry === "recovery" ? "wait for two rising closes" : "enter when eligible",
     { centered: "center the range", reference: "follow the stock price", trend: "follow the trend", reversion: "lean against the trend" }[blueprint.range],
   ].join(", ") + ". " : "";
@@ -84,6 +88,82 @@ function summary(poolName: string, report: Report): Portfolio["research"] {
     reason: design + (failed?.length ? "Failed checks include " + [...new Set(failed)].join(", ") + "." : report.rationale),
     testDeltaVsHoldUsd: card ? Math.round((card.test.candidatePnlUsd - card.test.holdPnlUsd) * 100) / 100 : null,
   };
+}
+
+async function researchNewAsset(record: PortfolioRecord, policy: PolicyConfig, claimModel: () => Promise<void>, signal?: AbortSignal) {
+  const { plan, monitored } = record;
+  if (!monitored || record.study || plan.stoppedAt || plan.status === "paused") return;
+  if (record.retryAfter && Date.now() < record.retryAfter) return;
+  // Select once, before comparing any P&L. Never shop for another pool after a failed test.
+  const candidates = plan.candidates.filter(row => !getPoolByAddress(row.poolAddress));
+  const venue = candidates.find(row => row.lpFeeRate != null && (row.tvlUsd ?? 0) > 0) ?? candidates[0];
+  if (!venue) {
+    plan.reason = "No new Meteora pool to replay. Discovery will continue on the next check.";
+    return;
+  }
+  try {
+    const archive = await collectHistory(monitored, venue.poolAddress, signal);
+    const snapshot = restoreHistory(archive, monitored.mint, venue.poolAddress);
+    signal?.throwIfAborted();
+    const useModel = record.researchMode === "ai" && getStrategistProviderStatus().configured;
+    if (useModel) await claimModel();
+    const report = await researchDiscovered(mandateOf(plan), snapshot, policy, useModel, signal);
+    signal?.throwIfAborted();
+    const pool = snapshot.pools[0].pool;
+    const study = { address: pool.address, archive, report };
+    if (Buffer.byteLength(JSON.stringify(study)) > 900_000) throw new HistoryError("The replay exceeded the storage limit.");
+    record.study = study;
+    delete record.researchMode;
+    delete record.retryAfter;
+    plan.research = {
+      ...summary(pool.name, report),
+      history: { sha256: archive.sha256, fetchedAt: snapshot.manifest.generatedAt,
+        reference: pool.equityTicker ?? null, fallback: report.fallback, model: report.model,
+        designs: report.trials.map(t => t.title),
+        selected: report.card?.title ?? null,
+        trainingHours: report.card?.realTrainBars ?? null, testHours: report.card?.realTestBars ?? null,
+        test: report.card ? {
+          strategy: report.card.test.candidatePnlUsd, hold: report.card.test.holdPnlUsd,
+          baseline: report.card.test.defaultPnlUsd, staticRange: report.card.test.staticRangePnlUsd,
+        } : null },
+    };
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof RuntimeConflictError) throw error;
+    const reason = error instanceof HistoryError ? error.message : "Couldn’t collect or verify this pool’s history.";
+    record.retryAfter = Date.now() + 3_600_000;
+    plan.reason = reason + " Monitoring continues. Research will retry in an hour.";
+  }
+}
+
+/** Reproduce saved trials and the nominee without data feeds, a model or a signer. */
+export function verifyPortfolioStudy(store: Store = runtimeStore) {
+  const record = store.readPortfolio();
+  if (!record?.study) throw new RuntimeInputError("No completed discovery research in the current plan.");
+  const { address, archive, report } = record.study;
+  const mandate = mandateOf(record.plan);
+  const snapshot = restoreHistory(archive, mandate.mint, address);
+  const owner = ownerPolicyForVerification(store.readPolicy());
+  if (canonicalSha256(owner) !== report.ownerPolicySha256) throw new RuntimeConflictError("Owner policy changed since the study.");
+  const input = { snapshot, mandate, poolAddress: address, snapshotSha256: archive.sha256,
+    ownerPolicy: { ...owner, allowedPoolAddresses: [address] } };
+  const { trials, card } = report;
+  if (trials.length < 2 || trials.length > 3) throw new RuntimeInputError("Invalid trial count.");
+  for (const trial of trials) {
+    const train = evaluateTrainingOnly({ ...input, profileId: "unproven", proposalId: "training",
+      title: trial.title, rationale: "Training exploration", overrides: trial.overrides });
+    if (trial.poolAddress !== address || canonicalSha256(train) !== canonicalSha256(trial.train)) {
+      throw new RuntimeInputError("Stored training result does not match replay.");
+    }
+  }
+  if (card) {
+    const replay = verifyStrategyProposal({ ...card, ...input });
+    if (!trials.some(t => t.title === card.title && canonicalSha256(t.overrides) === canonicalSha256(card.overrides)) ||
+        canonicalSha256(card) !== canonicalSha256(replay)) {
+      throw new RuntimeInputError("Stored scorecard does not match replay.");
+    }
+  }
+  return { snapshotSha256: archive.sha256, trials: trials.length, verdict: card?.verdict ?? "abstained" };
 }
 
 function approvedPolicies(record: PortfolioRecord, policy: PolicyConfig, discovery: Discovery) {
@@ -195,7 +275,10 @@ async function planActions(record: PortfolioRecord, policy: PolicyConfig, observ
 export async function runPortfolio(raw: PortfolioRequest | Record<string, unknown>, store: Store = runtimeStore, signal?: AbortSignal) {
   const previous = store.readPortfolio();
   let monitored = previous?.monitored;
-  if (raw.action === "start" && !previous && typeof raw.wallet === "string" &&
+  if (raw.action === "start" && !previous && raw.wallet === null && typeof raw.mint === "string" &&
+      !assets.some(a => a.mint === raw.mint)) {
+    monitored = await simulationAsset(raw.mint, signal);
+  } else if (raw.action === "start" && !previous && typeof raw.wallet === "string" &&
       typeof raw.mint === "string" && !assets.some(a => a.mint === raw.mint)) {
     const configured = getProposalOwner();
     if (configured && !walletKey(raw.wallet).equals(configured)) throw new RuntimeInputError("Wallet mismatch.");
@@ -205,7 +288,7 @@ export async function runPortfolio(raw: PortfolioRequest | Record<string, unknow
     if (!monitored || monitored.precisionLimited) throw new RuntimeInputError("No supported spendable balance for this mint.");
   }
   const input = parsePortfolioRequest({ ...raw }, monitored);
-  if (monitored && input.action === "research") throw new RuntimeInputError("No replay is available for this asset.");
+  if (monitored && input.action === "research") throw new RuntimeInputError("This replay runs automatically once per plan.");
   const policy = store.readPolicy();
   if (input.action === "start" ? previous !== null : previous?.plan.id !== input.id) {
     throw new RuntimeConflictError("This plan is no longer current. Refresh and try again.");
@@ -262,6 +345,11 @@ export async function runPortfolio(raw: PortfolioRequest | Record<string, unknow
   const startUsd = previous?.plan.startUsd ?? holdUsd;
   const stopUsd = startUsd * (1 - stopLossPct / 100);
   const stopped = stopReached(valueUsd, stopUsd, previous?.plan.stoppedAt ?? null);
+  // Do not invalidate a pending scorecard with a concurrent timer tick. A
+  // crossed stop still wins, and a crashed run can resume without more billing.
+  if (!stopped && previous?.researchMode === "running" && (previous.retryAfter ?? 0) > Date.now()) {
+    return portfolioView(store);
+  }
   const plan: Portfolio = {
     ...mandate, id: previous?.plan.id ?? randomUUID(), symbol: monitored?.symbol ?? assets.find(a => a.mint === mint)!.symbol,
     ...(monitored && { watchOnly: true }),
@@ -274,7 +362,9 @@ export async function runPortfolio(raw: PortfolioRequest | Record<string, unknow
     candidates: [], research: previous?.plan.research ?? null,
   };
   const record: PortfolioRecord = {
-    plan, live, walletSource, monitored, revision: randomUUID(), owner: ownerKey, signerHash, outside: observed.outside, reports: { ...previous?.reports },
+    plan, live, walletSource, monitored, study: previous?.study, retryAfter: previous?.retryAfter,
+    researchMode: previous ? previous.researchMode : monitored && getStrategistProviderStatus().configured ? "ai" : undefined,
+    revision: randomUUID(), owner: ownerKey, signerHash, outside: observed.outside, reports: { ...previous?.reports },
   };
   let discovery: Discovery = { rows: [], caps: new Map() };
   if (!stopped) {
@@ -286,12 +376,26 @@ export async function runPortfolio(raw: PortfolioRequest | Record<string, unknow
     }
   }
   plan.candidates = discovery.rows;
-  // The monitoring path can never enter allocation, strategy application or signing.
+  // Dynamic studies are separate from the reports used for allocation and signing.
   if (monitored) {
+    let expected = previous;
+    if (record.researchMode === "running") record.researchMode = "offline";
     if (stopped) plan.reason = "Stop reached. Monitoring is locked. No tokens were sold.";
-    else if (plan.status !== "paused") plan.reason = "Monitoring only. No verified replay for this mint. All tokens stay in your wallet.";
+    else if (plan.status !== "paused") {
+      plan.reason = "Research only. This asset is outside the execution allowlist. No funds move.";
+      if (record.retryAfter && record.retryAfter > Date.now() && previous) plan.reason = previous.plan.reason;
+      await researchNewAsset(record, policy, async () => {
+        // Reserve the single provider run before billing. Parallel tabs and the
+        // local watcher cannot spend twice, even if the first request disconnects.
+        record.researchMode = "offline";
+        const claim: PortfolioRecord = { ...record, researchMode: "running", revision: randomUUID(), retryAfter: Date.now() + 180_000,
+          plan: { ...plan, reason: "Testing strategies. No funds move. Interrupted runs resume with fixed designs." } };
+        await store.savePortfolio(previous, claim, policy);
+        expected = claim;
+      }, signal);
+    }
     signal?.throwIfAborted();
-    await store.savePortfolio(previous, record, policy);
+    await store.savePortfolio(expected, record, policy);
     return portfolioView(store);
   }
   for (const [address, usd] of Object.entries(observed.values)) {

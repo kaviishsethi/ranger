@@ -276,7 +276,10 @@ export async function runStrategistToolLoop(options: LoopOptions) {
         const payload = anthropic
           ? { model: provider.model, system: options.system, messages, tools, max_tokens: 2048 }
           : provider.useMaxTokens
-            ? { model: provider.model, messages, tools, max_tokens: 2048 }
+            ? { model: provider.model, messages, tools, max_tokens: 2048,
+                // Keep the bounded response available for tool arguments and the final JSON.
+                ...(provider.url.startsWith(OPENCODE_GO_BASE_URL + "/") && provider.model.startsWith("deepseek-")
+                  ? { thinking: { type: "disabled" } } : {}) }
             : { model: provider.model, messages, tools, max_completion_tokens: 2048 };
         const turn = await budgeted(signal, MAX_PROVIDER_MS, "Provider call",
           (callSignal) => post(provider, payload, callSignal, options.fetcher ?? fetch));

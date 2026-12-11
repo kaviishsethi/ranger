@@ -2,6 +2,7 @@ import type { PoolCategory, PoolDescriptor } from "./types";
 
 const sol = { address: "So11111111111111111111111111111111111111112", symbol: "SOL", decimals: 9 };
 const usdc = { address: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", decimals: 6 };
+export const cbBtc = { address: "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij", symbol: "cbBTC", decimals: 8 };
 const nvda = { address: "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh", symbol: "NVDAx", decimals: 8 };
 const classic = { dex: "meteora-dlmm" } as const;
 const crypto = { ...classic, category: "crypto", assetClass: "crypto" } as const;
@@ -20,7 +21,7 @@ export const TRACKED_POOLS: readonly PoolDescriptor[] = [
   },
   {
     ...crypto, address: "Hz1EtXTGaFEtAWRgRNpDMFV6vnSZtQUY9UqmdM6vfKSS", name: "cbBTC / SOL",
-    tokenX: { address: "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij", symbol: "cbBTC", decimals: 8 },
+    tokenX: cbBtc,
     tokenY: sol, pairInUsd: false,
   },
   {

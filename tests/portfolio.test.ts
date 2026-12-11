@@ -108,6 +108,7 @@ describe("asset plan constraints", () => {
     const address = Keypair.generate().publicKey.toBase58();
     vi.stubEnv("COINGECKO_API_KEY", "");
     const rpcMock = vi.spyOn(rpc, "createSolanaConnection").mockReturnValue({
+      getBalance: async () => 0,
       getParsedTokenAccountsByOwner: vi.fn(async (key: typeof Keypair.prototype.publicKey, { programId }: { programId: typeof TOKEN_PROGRAM_ID }) => {
         expect(key.toBase58()).toBe(address);
         const asset = programId.equals(TOKEN_PROGRAM_ID) ? apple : assets[0];

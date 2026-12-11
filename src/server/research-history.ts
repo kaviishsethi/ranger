@@ -5,12 +5,13 @@ import type { SnapshotEquity, SnapshotPool } from "../../scripts/fetch-snapshot"
 import type { Holding } from "../lib/portfolio";
 import { solUsd } from "../lib/pools";
 import type { PoolToken, PriceBar, SourceProvenance, SourceResult } from "../lib/types";
-import { buildPairBars, type Snapshot } from "../replay/runner";
+import { buildPairBars, loadSnapshot, type Snapshot } from "../replay/runner";
 import { fetchDlmmProOnchainState } from "../solana/meteora-dlmm-pro";
 import { createSolanaConnection } from "../solana/rpc";
 import { fetchLiquidityEvents, fetchPoolMeta, fetchPoolOhlcv, fetchPoolTrades, fetchRwaDetail } from "./coingecko";
 import { fetchYahooEquityBars } from "./equity-ref";
 import { isObject, readObject, readString } from "./http";
+import { DEFAULT_SNAPSHOT_DIR } from "./pool-screener";
 import { fetchMeteoraPool } from "./meteora-api";
 
 const HOUR = 3600;
@@ -19,7 +20,7 @@ const MAX_INPUT = 4_000_000;
 type Metadata = SnapshotPool["meta"];
 type Reference = { ticker: string; tokenId: string; rwaId: string; endpoint: string; equity: SnapshotEquity };
 type History = { pool: SnapshotPool; reference?: Reference; pages: SourceProvenance[] };
-export type Archive = { sha256: string; gzip: string };
+export type Archive = { sha256: string; gzip: string } | { sha256: string; source: "v1" };
 export class HistoryError extends Error {}
 
 function provenance({ endpoint, fetchedAt }: SourceProvenance) {
@@ -159,7 +160,20 @@ export async function collectHistory(asset: Holding, address: string, parent?: A
   return { sha256: createHash("sha256").update(bytes).digest("hex"), gzip };
 }
 
+// Bind to the immutable manifest instead of copying the committed candles.
+export function savedCryptoHistory(mint: string, address: string): Snapshot {
+  const saved = loadSnapshot(DEFAULT_SNAPSHOT_DIR, true);
+  const pool = saved.pools.find(p => p.pool.address === address && p.pool.category === "crypto" && p.pool.tokenX.address === mint);
+  if (!pool) throw new HistoryError("Missing saved crypto history for this pair.");
+  return { ...saved, pools: [pool], researchOnly: true };
+}
+
 export function restoreHistory(archive: Archive, mint: string, address: string): Snapshot {
+  if ("source" in archive) {
+    const saved = savedCryptoHistory(mint, address);
+    if (archive.source !== "v1" || saved.manifestSha256 !== archive.sha256) throw new HistoryError("Replay hash mismatch.");
+    return saved;
+  }
   const bytes = gunzipSync(Buffer.from(archive.gzip, "base64"), { maxOutputLength: MAX_INPUT });
   if (createHash("sha256").update(bytes).digest("hex") !== archive.sha256) throw new HistoryError("Replay hash mismatch.");
   const { pool, reference }: History = JSON.parse(bytes.toString("utf8"));

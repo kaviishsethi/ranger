@@ -15,7 +15,7 @@ import { createLiveMarketReader } from "./live-market";
 import { DEFAULT_SNAPSHOT_DIR } from "./pool-screener";
 import { discover, inventory, simulationAsset, walletHoldings, walletKey, type Balances, type Discovery, type Inventory } from "./portfolio-market";
 import { RuntimeConflictError, RuntimeInputError, runtimeStore, type RuntimeProposal } from "./runtime-store";
-import { collectHistory, restoreHistory, HistoryError, type Archive } from "./research-history";
+import { collectHistory, restoreHistory, savedCryptoHistory, HistoryError, type Archive } from "./research-history";
 import { researchDiscovered, researchMandate } from "./strategist";
 import { getStrategistProviderStatus } from "./strategist-llm";
 
@@ -95,15 +95,21 @@ async function researchNewAsset(record: PortfolioRecord, policy: PolicyConfig, c
   if (!monitored || record.study || plan.stoppedAt || plan.status === "paused") return;
   if (record.retryAfter && Date.now() < record.retryAfter) return;
   // Select once, before comparing any P&L. Never shop for another pool after a failed test.
-  const candidates = plan.candidates.filter(row => !getPoolByAddress(row.poolAddress));
+  const candidates = plan.candidates.filter(row => {
+    const known = getPoolByAddress(row.poolAddress);
+    return !known || (known.assetClass === "crypto" &&
+      [known.tokenX.address, known.tokenY.address].includes(monitored.mint));
+  });
   const venue = candidates.find(row => row.lpFeeRate != null && (row.tvlUsd ?? 0) > 0) ?? candidates[0];
   if (!venue) {
-    plan.reason = "No new Meteora pool to replay. Discovery will continue on the next check.";
+    plan.reason = "No matching Meteora pool to replay. Discovery will continue on the next check.";
     return;
   }
   try {
-    const archive = await collectHistory(monitored, venue.poolAddress, signal);
-    const snapshot = restoreHistory(archive, monitored.mint, venue.poolAddress);
+    const liveArchive = record.live ? await collectHistory(monitored, venue.poolAddress, signal) : null;
+    const snapshot = liveArchive ? restoreHistory(liveArchive, monitored.mint, venue.poolAddress)
+      : savedCryptoHistory(monitored.mint, venue.poolAddress);
+    const archive: Archive = liveArchive ?? { source: "v1", sha256: snapshot.manifestSha256 };
     signal?.throwIfAborted();
     const useModel = record.researchMode === "ai" && getStrategistProviderStatus().configured;
     if (useModel) await claimModel();
@@ -382,7 +388,7 @@ export async function runPortfolio(raw: PortfolioRequest | Record<string, unknow
     if (record.researchMode === "running") record.researchMode = "offline";
     if (stopped) plan.reason = "Stop reached. Monitoring is locked. No tokens were sold.";
     else if (plan.status !== "paused") {
-      plan.reason = "Research only. This asset is outside the execution allowlist. No funds move.";
+      plan.reason = "Research only. This plan cannot allocate or move funds.";
       if (record.retryAfter && record.retryAfter > Date.now() && previous) plan.reason = previous.plan.reason;
       await researchNewAsset(record, policy, async () => {
         // Reserve the single provider run before billing. Parallel tabs and the

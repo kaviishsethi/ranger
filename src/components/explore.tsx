@@ -28,7 +28,7 @@ export function Explore({ stocks, wallet, data, resume }: {
   return <section className="explore">
     <div className="market-banner">
       <h1 id="heading-portfolio" tabIndex={-1}>Find pools for your assets</h1>
-      <p>{wallet.address ? "Ranger checks your holdings for Meteora pools. Select an asset to review risks and set limits." : "Connect Phantom to find Meteora pools for your tokenized stocks, funds and commodities on Solana."}</p>
+      <p>{wallet.address ? "Ranger checks your holdings for Meteora pools. Select an asset to review risks and set limits." : "Connect Phantom to find Meteora pools for crypto, tokenized stocks, funds and commodities on Solana."}</p>
       <div className="market-actions">
         {plan ? <button className={buttonClass.secondary} onClick={resume}>View {plan.symbol} plan <ArrowRight size={16}/></button> : <>
           {!wallet.address && <button className={buttonClass.primary} onClick={wallet.open}><Wallet size={17}/>Connect wallet</button>}

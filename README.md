@@ -5,7 +5,7 @@
 
 # Ranger
 
-Connect Phantom to discover tokenized stocks, funds and commodities in your Solana wallet. Ranger scans Meteora pools for each supported holding, estimates liquidity and fees, and flags risks. Choose a holding, quantity and stop loss. Ranger builds a fresh research replay for a new asset when you start a plan. NVDAx, TSLAx, AMZNx and CRCLx also have committed historical benchmarks. Any allocation requires a verified strategy and owner permission.
+Connect Phantom to discover crypto, tokenized stocks, funds and commodities in your Solana wallet. Ranger scans Meteora pools for each supported holding, estimates liquidity and fees, and flags risks. Choose a holding, quantity and stop loss. Ranger builds a fresh research replay for a new asset when you start a plan. NVDAx, TSLAx, AMZNx and CRCLx also have committed historical benchmarks. Any allocation requires a verified strategy and owner permission.
 
 The dashboard produces proposals. Funds stay in the owner’s wallet or their existing LP positions until the owner executes a transaction.
 
@@ -44,13 +44,19 @@ Set `SOLANA_OWNER_PUBKEY` to discover the wallet’s active classic DLMM positio
 npm run agent:run -- --mode=propose
 ```
 
-Start the dashboard with `npm run dev` or `npm run build && npm start`, then open [localhost:3000](http://localhost:3000). **Explore** shows holdings first after connection. Search by name, symbol or mint to check other products without a wallet. **Try a simulation** uses the four replay assets. Their historical charts show the underlying US shares. Plans use separate token prices. Ranger keeps one active plan at a time. **Pools** shows the manual monitor, **Activity** explains prior pool decisions and **Backtests** compares historical outcomes.
+Start the dashboard with `npm run dev` or `npm run build && npm start`, then open [localhost:3000](http://localhost:3000). **Explore** shows holdings first after connection. Search by name, symbol or mint to check other products without a wallet. **Try a simulation** offers crypto and four benchmark stocks. The stock charts show the underlying US shares. Plans use separate token prices. Ranger keeps one active plan at a time. **Pools** shows the manual monitor, **Activity** explains prior pool decisions and **Backtests** compares historical outcomes.
 
 ## Wallet discovery
 
-The [directory](src/server/asset-directory.ts) joins CoinGecko’s tokenized products to Solana mints by coin ID. The server refreshes on demand after an hour with a Pro key. Offline or on refresh failure, it uses the [dated directory](data/assets/solana.json). Run `npm run assets:refresh` to replace that file with current metadata. This directory contains no price history or trading authority.
+The [directory](src/server/asset-directory.ts) joins CoinGecko’s tokenized products to Solana mints by coin ID and adds the pinned crypto list. The WETH, WBTC, USDT and JUP icons come from CoinGecko’s coin metadata. The server refreshes on demand after an hour with a Pro key. Offline or on refresh failure, it uses the [dated directory](data/assets/solana.json). Run `npm run assets:refresh` to replace that file with current metadata. This directory contains no price history or trading authority.
 
 Ranger scans initialized SPL Token and Token-2022 accounts, ignores frozen, empty and unlisted balances, and aggregates accounts by mint. If the RPC reports a scaled display balance, Ranger also shows the unscaled quantity used for plan limits. The wallet address goes to the Solana RPC. Pool discovery sends public mints to CoinGecko. Screening runs for up to two holdings at once while Explore is open. It uses deterministic rules and makes no paid model calls.
+
+## Crypto on Solana
+
+**Explore** and **Try a simulation** include SOL, cbBTC, WBTC, WETH, USDC, USDT and JUP. Search BTC or ETH to see the specific Solana tokens. Ranger uses [pinned mint addresses](src/lib/crypto-majors.ts). Coinbase cbBTC and Wormhole WBTC have separate balances, prices and studies. ETH uses Wormhole WETH. Ranger reads Solana wallets only. SOL combines native lamports with the SPL wrapped SOL balance for research. No wrapping or transfer occurs.
+
+Crypto plans use the same quantity, goal and stop controls. Strategies use pool prices around the clock without stock-session rules. If the top two pages of USDC results have no Meteora pools, Ranger checks the known SOL/USDC pool directly and verifies its mints. All crypto plans in Explore are research only. Without a CoinGecko key, SOL and cbBTC simulations use the committed snapshot and save only a reference to its hash.
 
 ## Research a newly discovered asset
 

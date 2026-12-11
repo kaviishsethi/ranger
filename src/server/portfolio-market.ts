@@ -2,7 +2,8 @@ import { PublicKey } from "@solana/web3.js";
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { assetDirectory } from "./asset-directory";
 import { assets } from "../engine/portfolio";
-import { getPoolByAddress, TRACKED_POOLS } from "../lib/pools";
+import { cryptoMajor, hasCryptoReplay } from "../lib/crypto-majors";
+import { getPoolByAddress, solUsd, TRACKED_POOLS } from "../lib/pools";
 import type { Holding, Mandate, PortfolioCandidate } from "../lib/portfolio";
 import type { PolicyConfig } from "../lib/types";
 import { loadSnapshot } from "../replay/runner";
@@ -11,7 +12,7 @@ import { createSolanaConnection } from "../solana/rpc";
 import { proposalConfig } from "./agent-runner";
 import { fetchPortfolioMarks } from "./coingecko";
 import { isObject } from "./http";
-import { DEFAULT_SNAPSHOT_DIR, screenPoolsByMint } from "./pool-screener";
+import { DEFAULT_SNAPSHOT_DIR, screenPoolsByMint, screenSolUsd } from "./pool-screener";
 import { RuntimeInputError } from "./runtime-store";
 
 export type Balances = Record<string, number>;
@@ -36,13 +37,20 @@ export function walletKey(value: unknown) {
 
 /** A simulation can start without a wallet. Resolve mint precision on-chain. */
 export async function simulationAsset(mint: string, signal?: AbortSignal): Promise<Holding> {
-  if (!process.env.COINGECKO_API_KEY?.trim()) throw new RuntimeInputError("New assets require live CoinGecko prices.");
-  const asset = (await assetDirectory()).assets.find(a => a.mint === mint);
+  const major = cryptoMajor(mint);
+  if (!process.env.COINGECKO_API_KEY?.trim()) {
+    if (major && hasCryptoReplay(mint)) return { ...major, precisionLimited: false };
+    throw new RuntimeInputError("New assets require live CoinGecko prices.");
+  }
+  const asset = major ?? (await assetDirectory()).assets.find(a => a.mint === mint);
   if (!asset) throw new RuntimeInputError("Unsupported Solana product.");
   const { value } = await createSolanaConnection(signal).getParsedAccountInfo(new PublicKey(mint));
   if (!value || ![TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID].some(id => id.equals(value.owner)) ||
       !("parsed" in value.data) || value.data.parsed.type !== "mint") throw new RuntimeInputError("Invalid token mint.");
   const decimals = value.data.parsed.info.decimals;
+  if (major && (decimals !== major.decimals || !value.owner.equals(TOKEN_PROGRAM_ID))) {
+    throw new RuntimeInputError("Crypto mint verification failed.");
+  }
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 15) throw new RuntimeInputError("Unsupported mint precision.");
   return { ...asset, decimals, precisionLimited: false };
 }
@@ -51,12 +59,17 @@ export async function walletHoldings(wallet: unknown, signal?: AbortSignal) {
   const owner = walletKey(wallet);
   const rpc = createSolanaConnection(signal);
   const programs = [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID];
-  const [directory, results] = await Promise.all([
+  const [directory, results, lamports] = await Promise.all([
     assetDirectory(), Promise.all(programs.map(programId => rpc.getParsedTokenAccountsByOwner(owner, { programId }))),
+    rpc.getBalance(owner),
   ]);
   signal?.throwIfAborted();
   const listed = new Map(directory.assets.map(a => [a.mint, a]));
   const totals = new Map<string, { raw: bigint; decimals: number; display: number }>();
+  // Native lamports belong to the wallet itself. SPL accounts contain only
+  // the wrapped portion. Use the same sum again when rechecking a plan.
+  const sol = solUsd.tokenX;
+  totals.set(sol.address, { raw: nativeUnits(lamports), decimals: sol.decimals, display: lamports / 10 ** sol.decimals });
   const seen = new Set<string>();
   for (const [index, accounts] of results.entries()) {
     for (const { pubkey, account } of accounts.value) {
@@ -65,8 +78,10 @@ export async function walletHoldings(wallet: unknown, signal?: AbortSignal) {
       const key = pubkey.toBase58();
       const { decimals, amount } = info.tokenAmount;
       const previous = totals.get(info.mint);
-      const tracked = assets.find(a => a.mint === info.mint);
+      const major = cryptoMajor(info.mint);
+      const tracked = major ?? assets.find(a => a.mint === info.mint);
       if (info.owner !== owner.toBase58() || !account.owner.equals(programs[index]) || seen.has(key) ||
+          (major && !account.owner.equals(TOKEN_PROGRAM_ID)) ||
           !Number.isInteger(decimals) || decimals < 0 || decimals > 255 || typeof amount !== "string" || !/^\d+$/.test(amount) ||
           (previous && previous.decimals !== decimals) || (tracked && tracked.decimals !== decimals)) {
         throw new Error("Invalid token account");
@@ -91,6 +106,11 @@ export async function walletHoldings(wallet: unknown, signal?: AbortSignal) {
   return { balances, holdings, source: directory.source, fetchedAt: directory.fetchedAt };
 }
 
+function nativeUnits(lamports: number) {
+  if (!Number.isSafeInteger(lamports) || lamports < 0) throw new Error("Invalid native SOL balance");
+  return BigInt(lamports);
+}
+
 async function tokenBalance(rpc: ReturnType<typeof createSolanaConnection>, owner: PublicKey, address: string, decimals: number) {
   const accounts = await rpc.getParsedTokenAccountsByOwner(owner, { mint: new PublicKey(address) });
   let units = 0n;
@@ -101,7 +121,7 @@ async function tokenBalance(rpc: ReturnType<typeof createSolanaConnection>, owne
     }
     if (info.state === "initialized") units += BigInt(info.tokenAmount.amount);
   }
-  if (address === "So11111111111111111111111111111111111111112") units += BigInt(await rpc.getBalance(owner));
+  if (address === solUsd.tokenX.address) units += nativeUnits(await rpc.getBalance(owner));
   if (units > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Balance exceeds safe precision");
   return Number(units) / 10 ** decimals;
 }
@@ -114,7 +134,7 @@ export async function inventory(plan: Mandate, owner: PublicKey | undefined, out
   if (!process.env.COINGECKO_API_KEY?.trim()) {
     if (owner) throw new RuntimeInputError("Wallet plans require live CoinGecko prices.");
     const snapshot = loadSnapshot(DEFAULT_SNAPSHOT_DIR, true);
-    const last = snapshot.pools.filter(p => p.pool.tokenX.address === mint)
+    const last = snapshot.pools.filter(p => p.pool.tokenX.address === mint && (!monitored || p.pool.category === "crypto"))
       .map(p => p.ohlcvUsd.at(-1)!).sort((a, b) => b.ts - a.ts)[0];
     if (!last || !(last.close > 0)) throw new RuntimeInputError("Missing snapshot price.");
     return { base: amount, outside: {}, quoteUsd: 0, positions: {}, values: {}, priceUsd: last.close,
@@ -176,10 +196,11 @@ export async function discover(mint: string, policy: PolicyConfig, live: boolean
       const quote = token("quote_token");
       if (seen.has(address) || ![base, quote].includes("solana_" + mint)) continue;
       const tracked = getPoolByAddress(address);
+      if (!live && cryptoMajor(mint) && (tracked?.category !== "crypto" || tracked.tokenX.address !== mint)) continue;
       const screen = result.screening.pools.find(row => row.poolAddress === address);
-      const matches = tracked?.tokenX.address === mint && base === "solana_" + mint && quote === "solana_" + tracked.tokenY.address;
+      const matches = tracked?.assetClass === "tokenized_stock" && tracked.tokenX.address === mint && base === "solana_" + mint && quote === "solana_" + tracked.tokenY.address;
       const reserve = Number(pool.attributes.reserve_in_usd);
-      const reason = !matches ? "Research only. This venue is outside the execution allowlist."
+      const reason = !matches ? "Research only. No allocation will be proposed."
         : tracked.category === "dead" ? "Depleted liquidity."
         : !policy.allowedPoolAddresses.includes(address) || !policy.allowTokenizedStocksLive ? "Blocked by owner policy."
         : !screen || screen.tier !== "recommended" ? "Insufficient liquidity, coverage or fee evidence."
@@ -193,6 +214,16 @@ export async function discover(mint: string, policy: PolicyConfig, live: boolean
         allocatedAmount: 0, currentUsd: 0, reason, source: result.endpoint });
     }
     if (result.pools.length < 20) break;
+  }
+  // USDC often has no Meteora results among the top 40 across all DEXes.
+  if (live && mint === solUsd.tokenY.address && !seen.size) {
+    const lookup = await screenSolUsd(policy, signal);
+    if (lookup) {
+      const { poolAddress, poolName, tier, score, tvlUsd, lpFeeRate, flags } = lookup.screen;
+      seen.set(poolAddress, { poolAddress, poolName, tier, score, tvlUsd, lpFeeRate, risks: flags,
+        action: "idle", allocatedAmount: 0, currentUsd: 0, source: lookup.endpoint,
+        reason: "Direct Meteora pool lookup. Research only." });
+    }
   }
   return { rows: [...seen.values()].sort((a,b) => (b.score ?? -1) - (a.score ?? -1)), caps };
 }

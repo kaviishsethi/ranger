@@ -13,6 +13,8 @@ Built for the AI Agents track of [Long Tail: a CoinGecko API Hackathon on Solana
 
 ▶ **[Watch the demo (2:47)](https://github.com/kaviishsethi/ranger/releases/tag/demo)**
 
+🌐 **Live app: [ranger-production-52ee12f1.up.railway.app](https://ranger-production-52ee12f1.up.railway.app)** on live CoinGecko data. Visitors can browse every tab; starting plans, pool checks and policy changes need the owner token.
+
 ## The problem
 
 Concentrated liquidity earns only while the price stays inside your range. On Meteora DLMM, a position that drifts out of range earns nothing and slowly turns into the losing side of the pair.

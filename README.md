@@ -58,11 +58,12 @@ npm run dev            # or: npm run build && npm start
 
 ```sh
 cp -n .env.example .env.local
-npm run agent:run                       # one read-only check of all 11 pools on live data
-npm run agent:run -- --mode=propose     # also prepare unsigned transactions (needs SOLANA_OWNER_PUBKEY)
-npm run strategist:run -- --mode=live   # live LLM research; needs OPENCODE_GO_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY
-npm run strategist:run -- --mode=offline
+npm run agent:run                      # read-only check of all 11 pools
+npm run agent:run -- --mode=propose    # also prepare unsigned transactions
+npm run strategist:run -- --mode=live  # live LLM research
 ```
+
+`--mode=propose` needs `SOLANA_OWNER_PUBKEY`. Live research needs `OPENCODE_GO_API_KEY`, `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. `npm run strategist:run -- --mode=offline` runs the strategist without a model.
 
 ## How CoinGecko API is used
 

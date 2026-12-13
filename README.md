@@ -5,107 +5,85 @@
 
 # Ranger
 
-Connect Phantom to discover crypto, tokenized stocks, funds and commodities in your Solana wallet. Ranger scans Meteora pools for each supported holding, estimates liquidity and fees, and flags risks. Choose a holding, quantity and stop loss. Ranger builds a fresh research replay for a new asset when you start a plan. NVDAx, TSLAx, AMZNx and CRCLx also have committed historical benchmarks. Any allocation requires a verified strategy and owner permission.
+**An AI agent that runs Meteora liquidity on Solana, grounded in CoinGecko data, and disciplined enough to step aside when the evidence isn't there.**
 
-The dashboard produces proposals. Funds stay in the owner’s wallet or their existing LP positions until the owner executes a transaction.
+Built for the AI Agents track of [Long Tail: a CoinGecko API Hackathon on Solana](https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data).
 
-## Quick start
+[![Watch the 2:47 demo](docs/demo-poster.jpg)](https://github.com/kaviishsethi/ranger/releases/tag/demo)
 
-Use Node **22.18 or later**. Replay and the dashboard can use the committed, immutable [v1 snapshot](data/snapshots/v1/manifest.json) offline after installation. Live market checks require a CoinGecko Pro API key.
+▶ **[Watch the demo (2:47)](https://github.com/kaviishsethi/ranger/releases/tag/demo)**
+
+## The problem
+
+Concentrated liquidity earns only while the price stays inside your range. On Meteora DLMM, a position that drifts out of range earns nothing and slowly turns into the losing side of the pair.
+
+Tokenized stocks make this harder. NVDAx, TSLAx and other xStocks trade around the clock on Solana, but NYSE and Nasdaq close. Overnight and over weekends the onchain price drifts on thin liquidity, and at the next open it jumps. LPs still in range pay for that gap. Across 250 weekend windows in Ranger's replay data, the mean absolute Monday gap was 1.88% and the largest weekend spread reached 34.13% ([weekend-gap results](#tokenized-stock-weekend-gaps)).
+
+## What Ranger does
+
+- **Discovers pools.** For any Solana holding or tokenized product, Ranger finds Meteora pools through CoinGecko's onchain API and screens them for liquidity, fees, exit capacity and risk flags.
+- **Sizes ranges** from realized volatility and recenters when the price drifts out.
+- **Steps aside** before the stock market closes, when liquidity leaves a pool, or when price sources disagree.
+- **Stays inside the owner's policy:** allowed pools, capital per pool, rebalance frequency, swap-cost cap and a stop loss.
+- **Explains every decision.** Each action records the endpoint, timestamp and values behind it, plus a one-line reason.
+- **Researches new strategies with an LLM.** The AI strategist proposes rules from training data. Every idea must then survive walk-forward testing on the held-out 40% of history before the owner can apply it.
+
+**What the agent cannot do.** The model cannot sign, trade, submit code or loosen the owner's limits. By default Ranger prepares *unsigned* Meteora, Jupiter and SPL Memo transactions, and the owner's wallet approves them. Funds stay in the owner's wallet or their existing LP positions until the owner executes a transaction.
+
+## Run it
+
+Use Node **22.18 or later**. Everything below runs offline from the committed, hash-pinned [v1 snapshot](data/snapshots/v1/manifest.json). No API keys are needed.
 
 ```sh
 npm install
 npm run data:validate && npm run replay:run && npm run strategist:verify && npm test
 ```
 
-This checks the snapshot's SHA-256 hashes, reruns the deterministic 11-pool replay, verifies the five-pool [tokenized equity dossier](data/strategist/v1/dossier.json), and runs the test suite offline without API keys.
+This checks the snapshot's SHA-256 hashes, reruns the deterministic 11-pool replay (it reproduces [`results.json`](data/replay/v1/results.json) byte for byte), verifies the [AI strategist dossier](data/strategist/v1/dossier.json), and runs the test suite.
 
-To run the AI Strategist offline or with an LLM key (`OPENCODE_GO_API_KEY` for OpenCode Go `deepseek-v4.1-flash`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` in `.env.local`; see [`.env.example`](.env.example)):
+Then start the dashboard and open [localhost:3000](http://localhost:3000):
 
 ```sh
-npm run strategist:run -- --mode=offline
-# Let the model choose a stock pool, or use --pool=<address> for any tracked pair.
-npm run strategist:run -- --mode=live
+npm run dev            # or: npm run build && npm start
 ```
 
-For a single read-only check against live market data across all 11 pools, copy the example environment file and set `COINGECKO_API_KEY` in `.env.local`.
+| Tab | What it shows |
+| --- | --- |
+| **Explore** | Search CoinGecko's directory of Solana assets (or connect Phantom to see your holdings), see the Meteora pools for each, and start a plan with a quantity, goal and stop loss. **Try a simulation** runs a plan without a wallet. |
+| **Pools** | The agent's check across the 11 tracked pools: in range, exit signals and the evidence behind each. |
+| **Activity** | Every past decision with its reason and source data. |
+| **Backtests** | Ranger vs Hold vs a static range on real history, plus the AI strategist's trials, including the rejected ones. |
+
+**Live data (optional).** Copy the example env file and set `COINGECKO_API_KEY` in `.env.local` ([`.env.example`](.env.example) lists every variable):
 
 ```sh
 cp -n .env.example .env.local
+npm run agent:run                       # one read-only check of all 11 pools on live data
+npm run agent:run -- --mode=propose     # also prepare unsigned transactions (needs SOLANA_OWNER_PUBKEY)
+npm run strategist:run -- --mode=live   # live LLM research; needs OPENCODE_GO_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY
+npm run strategist:run -- --mode=offline
 ```
-
-```sh
-npm run agent:run
-```
-
-Set `SOLANA_OWNER_PUBKEY` to discover the wallet’s active classic DLMM positions and prepare unsigned transactions. `SOLANA_POSITION_SIGNERS` maps tracked pool addresses to arrays of owner-controlled position signer public keys for opens. `SOLANA_MANAGED_POSITIONS` maps a tracked pool to classic DLMM position accounts for use if discovery fails, or to DLMM Pro position NFT mints for on-chain lookups. A run can return a memo-only or incomplete proposal when an LP action is ineligible or lacks inputs. [Tracked pool addresses](src/lib/pools.ts)
-
-```sh
-npm run agent:run -- --mode=propose
-```
-
-Start the dashboard with `npm run dev` or `npm run build && npm start`, then open [localhost:3000](http://localhost:3000). **Explore** shows holdings first after connection. Search by name, symbol or mint to check other products without a wallet. **Try a simulation** offers crypto and four benchmark stocks. The stock charts show the underlying US shares. Plans use separate token prices. Ranger keeps one active plan at a time. **Pools** shows the manual monitor, **Activity** explains prior pool decisions and **Backtests** compares historical outcomes.
-
-## Wallet discovery
-
-The [directory](src/server/asset-directory.ts) joins CoinGecko’s tokenized products to Solana mints by coin ID and adds the pinned crypto list. The WETH, WBTC, USDT and JUP icons come from CoinGecko’s coin metadata. The server refreshes on demand after an hour with a Pro key. Offline or on refresh failure, it uses the [dated directory](data/assets/solana.json). Run `npm run assets:refresh` to replace that file with current metadata. This directory contains no price history or trading authority.
-
-Ranger scans initialized SPL Token and Token-2022 accounts, ignores frozen, empty and unlisted balances, and aggregates accounts by mint. If the RPC reports a scaled display balance, Ranger also shows the unscaled quantity used for plan limits. The wallet address goes to the Solana RPC. Pool discovery sends public mints to CoinGecko. Screening runs for up to two holdings at once while Explore is open. It uses deterministic rules and makes no paid model calls.
-
-## Crypto on Solana
-
-**Explore** and **Try a simulation** include SOL, cbBTC, WBTC, WETH, USDC, USDT and JUP. Search BTC or ETH to see the specific Solana tokens. Ranger uses [pinned mint addresses](src/lib/crypto-majors.ts). Coinbase cbBTC and Wormhole WBTC have separate balances, prices and studies. ETH uses Wormhole WETH. Ranger reads Solana wallets only. SOL combines native lamports with the SPL wrapped SOL balance for research. No wrapping or transfer occurs.
-
-Crypto plans use the same quantity, goal and stop controls. Strategies use pool prices around the clock without stock-session rules. If the top two pages of USDC results have no Meteora pools, Ranger checks the known SOL/USDC pool directly and verifies its mints. All crypto plans in Explore are research only. Without a CoinGecko key, SOL and cbBTC simulations use the committed snapshot and save only a reference to its hash.
-
-## Research a newly discovered asset
-
-In **Explore**, search for a product such as AAPLx or select it from your Phantom holdings. Choose **Research strategy**, enter a quantity, goal and stop loss, then **Review plan → Start research**. A simulation works without Phantom. New assets need Solana RPC access and a live CoinGecko key for a current USD quote and pool history.
-
-1. Ranger ranks discovered Meteora pools and selects one before comparing returns. It prefers venues with fee and liquidity data. Even a thin pool can be studied. A missing venue keeps the monitor open for later discovery. Failed history collection retries on a check after an hour.
-2. The [collector](src/server/research-history.ts) checks token mints and Meteora pool settings, then fetches up to 180 days of completed hourly candles. It uses a US equity reference only when the CoinGecko product ID and Solana mint match the underlying stock or ETF and a regular-session price is available. Other studies use pool prices alone.
-3. With a configured provider, starting research authorizes one model run, which may incur charges. It receives public pool details, limits and training evidence without the wallet address. It can test up to three designs, nominate one or abstain. Without a model or if the model fails, Ranger labels the comparison and uses three fixed designs. A successful study stays pinned even after a rejection.
-4. Open **View replay evidence** for the trials and, if a design was selected, its results against holding, a static range and the default policy. The split is chronological, 60% training and 40% testing. Each side needs at least 720 traded hours. Empty intervals do not count. Run `npm run portfolio:verify` to reproduce the active study locally with the saved compressed history and unchanged owner policy. Ending the plan clears this record.
-
-**Limits.** The venue comes from today’s listings. Current fee settings and liquidity are proxies for historical conditions. Recent trades and available liquidity events cover only part of the window. This is a retrospective comparison. A passing result cannot authorize allocation, signing or broadcast for a newly discovered asset. A stop locks monitoring without selling tokens.
-
-## Managing one stock across pools
-
-| Mandate | Proposed allocation |
-| --- | --- |
-| Preserve exposure | Keep at least 90% of the original tokens outside LP. Use base-only bins above the current price for up to 10%. No upfront swaps. Trading through the range can still convert tokens to quote assets. |
-| Maximize yield | Allocate up to the whole quantity within owner, liquidity and swap-cost limits. A swap into the pool’s quote token may be proposed. Yield is not guaranteed. |
-
-1. **Connect or simulate.** Choose **Connect wallet** and approve the public address request in Phantom. Ranger reads available xStocks over Solana RPC and checks the balance again when you start. A wallet plan needs live CoinGecko prices. A configured proposal owner must match the connected address. The connection alone grants no signing rights and does not authenticate owner access. Unsigned transaction preparation still requires the server configuration above. Simulation ignores wallet balances even when a wallet is connected.
-2. **Discover and verify.** Each check scans up to two pages of CoinGecko’s top pools for the mint, screening up to five Meteora candidates per page. Additional venues can appear immediately. Only allowlisted venues with a validated historical snapshot and an approved plan-specific strategy can receive a proposal. CRCLx’s tracked venue is depleted. A new listing alone does not make it eligible.
-3. **Compare.** For the four benchmark assets, the automatic comparison tests fixed session designs on training data for recommended venues. **Run AI research** requests a separate model comparison for one eligible pool. Both paths use only the original stock quantity at the start of each window and test the selected rules against holding those tokens, the default policy and a static LP. Verification also requires beating Hold on the test split and at least five of seven start dates. The general Backtests tables below use a different 50/50 starting inventory.
-4. **Review.** One shared budget is divided across eligible pools, subject to capacity and per-pool limits. Pending withdrawals cannot fund a new proposal. Download unsigned transactions when available. The plan will not sign or broadcast them. While a plan exists, standalone live signing is blocked. A modeled proposal is never counted as a fill.
-5. **Monitor.** The dashboard requests a check every five minutes while open and authorized. Disconnecting or switching accounts pauses browser checks for a wallet plan. Reconnect the original address to resume. A separate local watcher runs independently. For a foreground local process with the browser closed, start `npm run portfolio:watch` after creating the plan. Stop it with Ctrl+C. It watches only that plan and exits after a triggered stop or reset. A pending discovery study can use its authorized model run during a later check. Completed research is reused. Use **Check now** or **Refresh withdrawals** to request fresh transaction proposals.
-
-**Stop loss.** The trigger is starting USD value × (1 − stop percentage / 100). On a check at or below that value Ranger locks entries and proposes withdrawing managed LP to idle tokens. Recovery does not unlock it. Withdraw any remaining managed liquidity before ending a wallet plan. Missing or stale marks pause new entries. A stop cannot guarantee an exit price or cap losses. Idle stock and quote tokens remain exposed, and no check runs while both the page and watcher are closed.
-
-The wallet mark counts available stock above the starting unallocated balance, managed position inventory and positive quote balance changes (including native SOL). Use a dedicated wallet and unused, distinct position signer public keys. Unrelated transfers, fees and rewards can distort the result. Only LP accounts matching the configured position signer keys are managed. Keep this local single-owner deployment private. `STRATEGIST_OWNER_TOKEN` protects writes. The dashboard reads plan data without authentication. The [portfolio service](src/server/portfolio.ts) keeps the latest plan and research per venue in a bounded local record.
 
 ## How CoinGecko API is used
 
-The [CoinGecko Pro client](src/server/coingecko.ts) uses `https://pro-api.coingecko.com/api/v3` with the `x-cg-pro-api-key` header.
+CoinGecko is the agent's source of market truth. The [CoinGecko Pro client](src/server/coingecko.ts) calls `https://pro-api.coingecko.com/api/v3` with the `x-cg-pro-api-key` header.
 
 | Endpoint | Role |
 | --- | --- |
-| `/coins/markets?category=tokenized-products` and `/coins/list?include_platform=true` | Match category members to Solana addresses by ID. Page through up to 20 batches of 250 products. |
-| `/simple/token_price/solana` | Price the stock and wallet quote assets by mint. Require a timestamp within five minutes. |
-| `/onchain/networks/solana/pools/{addr}` | Check pool, token, and DEX identity and read market metadata. |
-| `/onchain/networks/solana/pools/{addr}/ohlcv/hour` | Read hourly USD candles (`currency=usd`) and pair-price candles for non-USD quotes (`currency=token&token=base`) for valuation, volatility, and range sizing. |
-| `/onchain/networks/solana/pools/{addr}/trades` | Read recent trades for volume and buy/sell pressure. |
-| `/onchain/networks/solana/pools/{addr}/trades/range` | Sample trades from historical windows for the replay. |
-| `/onchain/networks/solana/pools/{addr}/liquidity_events` | Detect liquidity outflows and reconstruct historical DLMM Pro TVL from add/remove events. |
-| `/onchain/networks/solana/tokens/{mint}/pools` | Discover, screen, and rank candidate Meteora pools for a token (live or via committed snapshot fallback). |
-| `/rwas/{id}` | Match a stock ticker to its Solana mint. Snapshot market totals stay out of training. |
+| `/coins/markets?category=tokenized-products` and `/coins/list?include_platform=true` | Build the asset directory: match tokenized products to Solana mints by coin ID, paging up to 20 batches of 250. |
+| `/simple/token_price/solana` | Price the stock and wallet quote assets by mint. Quotes must be under five minutes old. |
+| `/onchain/networks/solana/tokens/{mint}/pools` | Discover, screen and rank Meteora pools for a token. |
+| `/onchain/networks/solana/pools/{addr}` | Check pool, token and DEX identity and read market metadata. |
+| `/onchain/networks/solana/pools/{addr}/ohlcv/hour` | Hourly USD candles (`currency=usd`) and pair-price candles (`currency=token&token=base`) for valuation, volatility and range sizing. |
+| `/onchain/networks/solana/pools/{addr}/trades` | Recent trades for volume and buy/sell pressure. |
+| `/onchain/networks/solana/pools/{addr}/trades/range` | Trades from historical windows for the replay. |
+| `/onchain/networks/solana/pools/{addr}/liquidity_events` | Detect liquidity outflows (a danger exit) and reconstruct historical DLMM Pro TVL from add/remove events. |
+| `/rwas/{id}` | Match a stock ticker to its Solana mint. |
 | `/insights` | Attach matching notes to receipts as optional context for market moves. |
 
-The snapshot's contract checks recorded HTTP 200 and real add/remove events for `meteora-dlmm-pro` (97 events for Pro #1 and 13 for Pro #2). Classic `meteora` DLMM returned HTTP 400 with `"Liquidity events are not tracked for this network or DEX."` Ranger records `liquidityEventsSupported: false` and skips that signal for those pools. Classic `pool_fee_percentage` is `null`, so Ranger reads bin steps and fee tiers from `https://dlmm.datapi.meteora.ag/pools/{addr}` for classic DLMM and Solana account state for DLMM Pro. [Snapshot validation report](data/snapshots/v1/validation-report.json)
+**Contract checks.** The snapshot records each endpoint's live response ([validation report](data/snapshots/v1/validation-report.json)). `/liquidity_events` returns real add/remove events for `meteora-dlmm-pro` (97 events for Pro #1 and 13 for Pro #2). For classic `meteora` DLMM it returns HTTP 400, `"Liquidity events are not tracked for this network or DEX."`, so Ranger records `liquidityEventsSupported: false` and skips that signal for those pools. Classic `pool_fee_percentage` is `null`, so bin steps and fee tiers come from Meteora's `https://dlmm.datapi.meteora.ag/pools/{addr}` (classic) and Solana account state (DLMM Pro).
 
-While the equity market is closed, Ranger anchors spreads to the last completed NYSE/Nasdaq regular-session close from Yahoo Finance's unofficial v8 chart endpoint (`https://query1.finance.yahoo.com/v8/finance/chart/{symbol}`, with `interval=1h&range=1y&includePrePost=true`). The confirmed after-hours strategy also checks the latest completed post-market price. The optional Pyth Pro adapter accepts `PYTH_API_KEY` for overnight price context. [Equity reference client](src/server/equity-ref.ts)
+**Stock reference price.** While US markets are closed, spreads are anchored to the last completed regular-session close from Yahoo Finance's unofficial v8 chart endpoint (`https://query1.finance.yahoo.com/v8/finance/chart/{symbol}`, `interval=1h&range=1y&includePrePost=true`). Every receipt names it as the source. An optional Pyth Pro adapter accepts `PYTH_API_KEY` for overnight context. [Equity reference client](src/server/equity-ref.ts)
 
 Market data provided by the [CoinGecko API](https://www.coingecko.com/en/api).
 
@@ -113,69 +91,46 @@ Market data provided by the [CoinGecko API](https://www.coingecko.com/en/api).
 
 | Integration | Role |
 | --- | --- |
-| Meteora DLMM, `@meteora-ag/dlmm` v1.9.14 | Build liquidity opens, withdrawals, and rebalances for `LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo`. |
+| Meteora DLMM, `@meteora-ag/dlmm` v1.9.14 | Build liquidity opens, withdrawals and rebalances for `LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo`. |
 | Meteora DLMM Pro, `@meteora-ag/dlmm-pro-sdk` v0.1.4 | Read tick and fee settings from Solana and build LP transactions for `dPro1D5wiqnGMH8vMDG23jh35btTHoWdyqXjqkqxe8n`. |
-| Jupiter Swap API v1 | Quote and build inventory swaps using `JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4`. The proposal builder enforces the `maxSwapCostBps` policy cap on quoted swaps. |
-| SPL Memo | Build an onchain receipt with a compact `ranger\|v1\|...` payload for program `MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`. Given a transaction signature, `POST /api/memo/verify` checks via Solana RPC that the transaction contains the exact memo. |
-| Privy | [`scripts/privy-setup.ts`](scripts/privy-setup.ts) creates a revocable Key Quorum and an allowlist policy for Meteora, Jupiter, Memo, and required helper instructions. The owner attaches the signer and policy to their wallet. |
+| Jupiter Swap API v1 | Quote and build inventory swaps through `JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4`. The proposal builder enforces the owner's `maxSwapCostBps` cap. |
+| SPL Memo | Write an onchain receipt with a compact `ranger\|v1\|...` payload to `MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`. `POST /api/memo/verify` checks a transaction signature for the exact memo via Solana RPC. |
+| Phantom + Solana RPC | Read the connected wallet's SPL Token and Token-2022 balances. Connecting shares only the public address and grants no signing rights. |
+| Privy (optional) | [`scripts/privy-setup.ts`](scripts/privy-setup.ts) creates a revocable signer and an allowlist policy limited to Meteora, Jupiter, Memo and required helper instructions. |
 
-- **`propose`** is the default. It checks Solana mainnet pools, records the observed or evaluated position, and prepares unsigned Meteora, Jupiter, and SPL Memo transactions as needed. When owner policy disables stock execution, stock proposals carry only the unsigned receipt memo.
-- **`live`** requires eligible pools, `LIVE_TRADING_ENABLED=true`, and a configured Privy signer and policy. Privy signs prepared transactions with the owner wallet key under the allowlist policy. Position opens can still need additional position signatures. **The runner performs signing only and never broadcasts transactions automatically.** [Agent runner](src/server/agent-runner.ts)
+- **`propose`** (default) checks mainnet pools and prepares unsigned Meteora, Jupiter and SPL Memo transactions for the owner to approve.
+- **`live`** requires eligible pools, `LIVE_TRADING_ENABLED=true` and a configured Privy signer and policy. Privy signs under the allowlist policy. **The runner never broadcasts transactions automatically.** [Agent runner](src/server/agent-runner.ts)
 
-## AI Strategist, pool discovery, and walk-forward verification
+## The AI strategist and walk-forward verification
 
-In **Backtests**, choose **Let AI choose a stock** and run the strategist. It can pick NVDAx / USDC, NVDAx / SOL, TSLAx / SOL or AMZNx / SOL within the owner’s allowlist. Offline verification also includes the depleted CRCLx / SOL pool as a safety check. Select a crypto pool explicitly for research on that pair. Monitoring and the baseline replay still cover all 11 pools.
+In **Backtests**, choose **Let AI choose a stock** and run the strategist. A live model (OpenCode Go `deepseek-v4.1-flash` by default; Anthropic and OpenAI-compatible APIs also work) gets five read-only tools: `inspect_pool_regime`, `inspect_mistakes_audit`, `screen_candidate_pools`, `simulate_strategy_proposal` and `read_coingecko_insights`. It sees only the training window, has seven research calls (up to three simulations), and must nominate one exact trial or abstain.
 
-For each stock the agent can inspect matched hours and median absolute gaps between traded pool prices in USD and completed stock candles, separately for regular and post-market hours. Only the training window is visible to the model. The [strategy rules](src/engine/strategy.ts) combine four decisions.
+It composes [strategy rules](src/engine/strategy.ts) from four decisions:
 
 | Decision | Choices |
 | --- | --- |
-| Stock session | Withdraw to idle tokens before the close, or retain an existing position into post-market trading while both the regular close and fresh post-market price agree with the pool within the owner’s spread cap. |
-| Entry and re-entry | Enter when eligible, or wait for three consecutive traded hourly closes showing two increases. Both stock designs require a settled regular session with a fresh stock price. |
-| Range placement | Center the range, follow or fade the 24-hour pair move, or shift toward the stock price converted into quote units. Width limits still apply. Pre-close widening stays symmetric. |
-| Recenter | React to a breakout beyond the 0.5% buffer, wait for two traded closes beyond the same edge, or keep the range through price breaks. Safety exits and session rules take priority. |
+| Stock session | Withdraw to idle tokens before the close, or hold into post-market trading while both the regular close and a fresh post-market price agree with the pool within the owner's spread cap. |
+| Entry and re-entry | Enter when eligible, or wait for three consecutive traded hourly closes with two increases. |
+| Range placement | Center the range, follow or fade the 24-hour move, or shift toward the stock price in quote units. |
+| Recenter | React to a breakout beyond a 0.5% buffer, wait for two closes beyond the same edge, or keep the range. Safety exits and session rules take priority. |
 
-At the exact close, the just-completed regular candle can confirm an existing position. Subsequent after-hours checks require a completed post-market candle less than an hour old. Missing or untraded pool hours trigger a withdrawal under either stock design. Weekend protection takes priority. **Idle tokens still carry price risk.** A stock print is a reference, with no assumption of guaranteed redemption at that price. The [exchange calendar](src/lib/market-hours.ts) covers 2025–26. The snapshot has no earnings calendar and Ranger places no hedges.
+The nominee then faces the [verifier](src/replay/verifier.ts), which shares its engine with live checks:
 
-The model has seven research calls including up to three simulations. A stock nomination requires trials of both session rules on the same pool. For crypto it must compare two distinct designs using the three non-session decisions without the stock reference option. The model selects an exact trial by ID or abstains. Only the nominee goes through held-out testing. The Backtests view and CLI retain training comparisons and rationale, including rejected ideas.
+- A chronological **60% train / 40% held-out test** split with identical starting endowments.
+- **7 test start offsets** (0–144h). The edge must be positive on at least five of seven, with at least two distinct outcomes and at most one synthetic start.
+- A **single-day jackknife**: the edge must survive removing the single best day and exceed offset noise.
+- A **$100 per-pool max drawdown** tolerance, dead-pool protection, and **0.25× / 4× depth stress** tests.
+- Pools with fewer than **720 observed candles** on either side are marked `insufficient_sample`: they can veto on safety failures but never approve.
 
-The [verifier](src/replay/verifier.ts) and live checks share the same engine. The [policy validator](src/engine/policy.ts) rejects unknown rules and any loosening of owner safety limits. Only the owner can apply an approved proposal after deterministic re-verification. Editing base policy invalidates installed profiles. The model cannot submit code, construct transactions or change signing permissions. A live strategist run does not trade.
+The [policy validator](src/engine/policy.ts) rejects unknown rules and any loosening of owner limits. Only the owner can apply an approved proposal, after deterministic re-verification. Runs are labeled `live_llm`, `committed_dossier` or `deterministic_fallback` so provenance is always visible.
 
-- **Provider-agnostic live tool-use + offline reproducibility.** Native `fetch` adapters support OpenCode Go (`OPENCODE_GO_API_KEY`, defaulting to `https://opencode.ai/zen/go/v1` and `deepseek-v4.1-flash`), Anthropic (`ANTHROPIC_API_KEY`), and OpenAI-compatible (`OPENAI_API_KEY`, optional `STRATEGIST_BASE_URL`, `STRATEGIST_MODEL`) tool-use APIs with strict turn/tool/timeout budgets and five read-only deterministic tools (`inspect_pool_regime`, `inspect_mistakes_audit`, `screen_candidate_pools`, `simulate_strategy_proposal`, `read_coingecko_insights`). Without an LLM key, Ranger evaluates a fixed offline benchmark suite and verifies the committed [`data/strategist/v1/dossier.json`](data/strategist/v1/dossier.json) with explicit provenance labels (`live_llm`, `committed_dossier`, `deterministic_fallback`).
-- **Anti-overfitting walk-forward gates.** Every candidate is tested on chronological **60% train / 40% held-out test** splits, identical starting endowments, **7 test start offsets** (0–144h, requiring at least 2 distinct outcomes, nonzero default offset noise, and ≤1 synthetic start), a **single-day jackknife concentration check** (edge must survive removing the single best day and exceed offset noise), a **$100 per-pool max drawdown tolerance**, independent dead-pool protection checks, and **0.25× / 4× depth stress tests** for all blueprints and exit-cost rules. Pools with fewer than **720 observed candles in either train or test** or fewer than **2 changed test decisions** (including NVDAx/USDC at 328 real train candles, DLMM Pro #1 at 56 real test candles, DLMM Pro #2 at 29, and MELANIA/TRUMP at 629) are marked `insufficient_sample` and can veto on safety failures but never approve.
+## Results
 
-### Offline verification results
+All numbers below are produced by the commands in [Run it](#run-it). Losses are reported as they came out.
 
-The [offline dossier](data/strategist/v1/dossier.json) compares 12 fixed hypotheses with the default policy across five stock pools. Of **60 scorecards**, **28 were rejected**, **32 had insufficient evidence** and **none passed**. All 12 portfolio tests failed at least one check. The owner’s bounds blocked a separate 5% spread control before replay. Repeated runs use the same history and provide no fresh independent evidence.
+### Replay: Ranger vs Hold vs a static range
 
-| Stock portfolio hypothesis | Train Δ (60%) | Test OOS Δ (40%) | Full period Δ | Failed checks |
-| --- | ---: | ---: | ---: | --- |
-| Regular hours only | +$1,502.28 | −$434.87 | +$730.74 | OOS edge, drawdown, depth |
-| Regular hours with a stock reference range and confirmed breakouts | +$1,347.26 | −$255.63 | +$801.47 | OOS edge, drawdown, depth |
-| Confirmed after-hours with the same range and breakout rules | +$924.77 | +$95.36 | +$843.61 | drawdown, depth |
-| Trend with confirmation | −$1,433.09 | −$2,130.12 | −$2,218.69 | OOS edge, train consistency, drawdown, depth |
-| Recovery and reversal | −$642.30 | +$84.09 | −$127.67 | train consistency, drawdown, depth |
-| Keep the original range | −$5.96 | −$415.74 | −$262.54 | OOS edge, train consistency, depth |
-| Exit-cost-aware drought handling | +$1,635.08 | −$148.41 | +$983.63 | OOS edge, drawdown, depth |
-| Drought handling with an exit-capacity check | +$1,619.77 | +$529.76 | +$948.92 | drawdown, depth |
-| 3σ volatility ranges | +$405.05 | −$215.46 | +$22.21 | OOS edge, drawdown |
-| 48h rebalance cooldown | +$220.01 | −$442.98 | +$19.00 | OOS edge, drawdown |
-| 1.5% closed spread limit | +$251.50 | −$8.26 | +$135.47 | OOS edge |
-| 96h volatility lookback | +$140.82 | −$84.97 | +$45.84 | OOS edge |
-
-### Tracked pool screening summary (trailing 30-day causal rubric, base fee only)
-
-Mint discovery defaults to NVDAx when no mint is supplied. `GET /api/pools/discover?scope=tracked` (offline) and `GET /api/pools/discover?mint=<mint>&mode=auto` (live CoinGecko + Meteora enrichment with snapshot fallback) rank Meteora pools using trailing 30-day base fees (excluding Meteora dynamic fees) versus concentrated ±10% quadratic LVR, modeled exit capacity at 100 bps, real-candle coverage (requiring ≥75% for recommendation), pool age, DLMM Pro liquidity-event support, and risk flags:
-
-| Tier | Tracked pools |
-| --- | --- |
-| **Recommended** | NVDAx / SOL (91, Fee/LVR 1.28×), cbBTC / SOL (88, Fee/LVR 1.14×) |
-| **Watchlist** | SOL / USDC (75, base-fee-only 30d Fee/LVR 0.49×), SOL / USDC 10bp (74), TSLAx / SOL (72, high exit cost), NVDAx / USDC (71), SOL / USDC DLMM Pro #2 (60, short history / thin TVL) |
-| **Avoid** | SOL / USDC DLMM Pro #1 (57, liquidity outflow / short history), AMZNx / SOL (39, chronic drought / stale prints), MELANIA / TRUMP (0, dead pool), CRCLx / SOL (0, dead pool) |
-
-## Replay results
-
-Each strategy starts with **$10,000 per pool**, split **50/50** by value between the two tokens. Hold keeps the starting token quantities, and Static Range opens a fixed ±10% range snapped to Meteora bins. Fees, impermanent loss (IL), swap costs, and action counts are for Ranger. The 11 pools include the dead CRCLx / SOL and MELANIA / TRUMP pools and both DLMM Pro pools. [Full replay results](data/replay/v1/results.json)
+Each strategy starts with **$10,000 per pool**, split **50/50** by value. Hold keeps the starting tokens. Static Range opens a fixed ±10% range snapped to Meteora bins. Fees, impermanent loss (IL), swap costs and action counts are for Ranger. The 11 pools deliberately include the dead CRCLx / SOL and MELANIA / TRUMP pools and both short-lived DLMM Pro pools. [Full results](data/replay/v1/results.json)
 
 | Pool | UTC dates · candles | Ranger P&L | Hold P&L | Static Range P&L | Fees | Fee APR | IL | Swap costs | Rebalances | Danger exits | False exits | In range |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -193,7 +148,7 @@ Each strategy starts with **$10,000 per pool**, split **50/50** by value between
 
 ### Tokenized-stock weekend gaps
 
-Each window starts two hours before the Friday or pre-holiday regular close and ends 30 minutes after the next regular open. The active subset requires a Ranger position at the start of the window. The per-pool rows cover all windows, including windows after the agent had already exited. Gap loss avoided measures the P&L difference excluding fees, and fees forgone measures Static Range fees minus Ranger fees.
+Each window starts two hours before the Friday or pre-holiday regular close and ends 30 minutes after the next regular open. The active subset requires a Ranger position at the start of the window. Gap loss avoided is the P&L difference excluding fees. Fees forgone is Static Range fees minus Ranger fees.
 
 | Scope | Windows | Ranger P&L | Static Range P&L | Hold P&L | Gap loss avoided | Fees forgone | Net vs Static Range | Beat / trailed | Mean absolute Monday gap | Max absolute weekend spread |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -205,11 +160,30 @@ Each window starts two hours before the Friday or pre-holiday regular close and 
 | AMZNx / SOL | 52 | −$132.74 | −$732.76 | +$1,364.96 | +$602.79 | $2.76 | +$600.02 | 26 / 26 | 1.075% | 22.13% |
 | CRCLx / SOL | 52 | $0.00 | +$127.07 | +$1,678.09 | −$124.50 | $2.58 | −$127.07 | 27 / 25 | 2.805% | 30.75% |
 
-**Short history.** NVDAx / SOL, TSLAx / SOL, and AMZNx / SOL launched July 9, 2025, and CRCLx / SOL launched July 17, 2025. The snapshot has hourly candles for those pools from December 10, 2025. NVDAx / USDC launched February 18, 2026, and its hourly candles start that day. All five series end December 10, 2026. Treat this as a small descriptive sample.
+**Short history.** NVDAx / SOL, TSLAx / SOL and AMZNx / SOL launched July 9, 2025, and CRCLx / SOL launched July 17, 2025. The snapshot has hourly candles for those pools from December 10, 2025. NVDAx / USDC launched February 18, 2026, and its candles start that day. All five series end December 10, 2026. Treat this as a small descriptive sample.
 
-### Mistakes, false exits, and methodology caveats
+### AI strategist: offline verification
 
-The audit compares each danger exit, weekend park, and recenter with keeping the prior position and accruing fees for 24 hours, or until 30 minutes after Monday's open for a weekend park.
+The [offline dossier](data/strategist/v1/dossier.json) compares 12 fixed hypotheses with the default policy across five stock pools. Of **60 scorecards**, **28 were rejected**, **32 had insufficient evidence** and **none passed**. All 12 portfolio tests failed at least one check. Several ideas won in training and lost on held-out data, which is exactly what the verifier exists to catch.
+
+| Stock portfolio hypothesis | Train Δ (60%) | Test OOS Δ (40%) | Full period Δ | Failed checks |
+| --- | ---: | ---: | ---: | --- |
+| Regular hours only | +$1,502.28 | −$434.87 | +$730.74 | OOS edge, drawdown, depth |
+| Regular hours with a stock reference range and confirmed breakouts | +$1,347.26 | −$255.63 | +$801.47 | OOS edge, drawdown, depth |
+| Confirmed after-hours with the same range and breakout rules | +$924.77 | +$95.36 | +$843.61 | drawdown, depth |
+| Trend with confirmation | −$1,433.09 | −$2,130.12 | −$2,218.69 | OOS edge, train consistency, drawdown, depth |
+| Recovery and reversal | −$642.30 | +$84.09 | −$127.67 | train consistency, drawdown, depth |
+| Keep the original range | −$5.96 | −$415.74 | −$262.54 | OOS edge, train consistency, depth |
+| Exit-cost-aware drought handling | +$1,635.08 | −$148.41 | +$983.63 | OOS edge, drawdown, depth |
+| Drought handling with an exit-capacity check | +$1,619.77 | +$529.76 | +$948.92 | drawdown, depth |
+| 3σ volatility ranges | +$405.05 | −$215.46 | +$22.21 | OOS edge, drawdown |
+| 48h rebalance cooldown | +$220.01 | −$442.98 | +$19.00 | OOS edge, drawdown |
+| 1.5% closed spread limit | +$251.50 | −$8.26 | +$135.47 | OOS edge |
+| 96h volatility lookback | +$140.82 | −$84.97 | +$45.84 | OOS edge |
+
+### Mistakes and false exits
+
+The audit compares each danger exit, weekend park and recenter with keeping the prior position and accruing fees for 24 hours (or until 30 minutes after Monday's open for a weekend park).
 
 | Audit outcome | Count | Net benefit |
 | --- | ---: | ---: |
@@ -219,14 +193,89 @@ The audit compares each danger exit, weekend park, and recenter with keeping the
 | False exits | 75 | −$3,780.76 |
 | Churn losses | 31 | −$2,292.70 |
 
-- **Worst audited action.** A MELANIA / TRUMP danger exit cost −$698.52 relative to holding the prior LP position over the audit window.
-- **Largest audited benefit.** A TSLAx / SOL danger exit added +$366.88 versus the prior position. The validation report flags the triggering March 3, 2026, 10:00 UTC candle as a price dislocation at **−52.20%** versus the last regular close (raw spread **−52.19520116233386%**).
-- **TVL and fees.** Classic DLMM applies snapshot-time Meteora TVL to the entire history. DLMM Pro reconstructs TVL backward from CoinGecko liquidity events. Replay models liquidity uniformly across the chosen range and uses LP base fees net of the protocol share, excluding dynamic fees.
-- **Price and execution assumptions.** Decisions use completed hourly candles and evidence available at the candle close. Missing trade hours carry the prior close with zero volume. Swaps use modeled fees and slippage, and terminal equity is marked to market before exit costs.
+- **Worst audited action.** A MELANIA / TRUMP danger exit cost −$698.52 relative to holding the prior LP position.
+- **Largest audited benefit.** A TSLAx / SOL danger exit added +$366.88. The validation report flags the triggering March 3, 2026, 10:00 UTC candle as a price dislocation at **−52.20%** versus the last regular close.
+
+### Pool screening (trailing 30 days, base fee only)
+
+`GET /api/pools/discover` ranks Meteora pools by trailing 30-day base fees against concentrated ±10% quadratic LVR, modeled exit capacity at 100 bps, real-candle coverage (≥75% to recommend), pool age, liquidity-event support and risk flags.
+
+| Tier | Tracked pools |
+| --- | --- |
+| **Recommended** | NVDAx / SOL (91, Fee/LVR 1.28×), cbBTC / SOL (88, Fee/LVR 1.14×) |
+| **Watchlist** | SOL / USDC (75, Fee/LVR 0.49×), SOL / USDC 10bp (74), TSLAx / SOL (72, high exit cost), NVDAx / USDC (71), SOL / USDC DLMM Pro #2 (60, short history / thin TVL) |
+| **Avoid** | SOL / USDC DLMM Pro #1 (57, liquidity outflow / short history), AMZNx / SOL (39, chronic drought / stale prints), MELANIA / TRUMP (0, dead pool), CRCLx / SOL (0, dead pool) |
+
+### Methodology caveats
+
+- **TVL and fees.** Classic DLMM applies snapshot-time Meteora TVL to the whole history. DLMM Pro reconstructs TVL backward from CoinGecko liquidity events. Replay spreads liquidity uniformly across the chosen range and uses LP base fees net of the protocol share, excluding dynamic fees.
+- **Prices and execution.** Decisions use completed hourly candles and evidence available at the candle close. Missing trade hours carry the prior close with zero volume. Swaps use modeled fees and slippage. Terminal equity is marked to market before exit costs.
 - **Snapshot evidence.** CoinGecko RWA prices are a single capture after the last candle, so historical equity spreads use Yahoo Finance bars. The 20 CoinGecko Insights notes were all posted December 10, 2026, and matched 0 replay receipts.
+- **Retrospective.** These are comparisons on past data, repeated runs reuse the same history, and nothing here promises returns.
 
-## Eligibility, safety, and scope
+## How plans work
 
-`allowTokenizedStocksLive` defaults to `true` for the hackathon demo. Change it in the Policy drawer or with `PUT /api/policy`. `LIVE_TRADING_ENABLED=false` is the separate default until the owner enables live signing. [xStocks product legal overview](https://docs.xstocks.fi/docs/product-legal-overview) · [Policy guard](src/engine/policy.ts)
+<details>
+<summary><b>Wallet discovery and crypto on Solana</b></summary>
 
-Deliberately left out are pools outside Meteora, leverage, an external database, and promised profits.
+The [asset directory](src/server/asset-directory.ts) joins CoinGecko's tokenized products to Solana mints by coin ID and adds a pinned crypto list (SOL, cbBTC, WBTC, WETH, USDC, USDT and JUP, with [pinned mints](src/lib/crypto-majors.ts)). With a Pro key it refreshes after an hour. Offline, or if a refresh fails, it uses the [dated directory](data/assets/solana.json). `npm run assets:refresh` rewrites that file.
+
+Ranger scans initialized SPL Token and Token-2022 accounts, ignores frozen, empty and unlisted balances, and aggregates by mint. SOL combines native lamports with wrapped SOL for research. No wrapping or transfer occurs. The wallet address goes only to the Solana RPC. Pool discovery sends public mints to CoinGecko. Screening uses deterministic rules and makes no paid model calls.
+
+Crypto plans use the same quantity, goal and stop controls without stock-session rules. If the top two pages of USDC results have no Meteora pools, Ranger checks the known SOL/USDC pool directly and verifies its mints. Without a CoinGecko key, SOL and cbBTC simulations use the committed snapshot.
+</details>
+
+<details>
+<summary><b>Researching a newly discovered asset</b></summary>
+
+In **Explore**, search for a product such as AAPLx or pick one from your Phantom holdings. Choose **Research strategy**, enter a quantity, goal and stop loss, then **Review plan → Start research**. New assets need Solana RPC access and a live CoinGecko key.
+
+1. Ranger ranks discovered Meteora pools and selects one, preferring venues with fee and liquidity data. A missing venue keeps the monitor open for later discovery.
+2. The [collector](src/server/research-history.ts) checks token mints and pool settings, then fetches up to 180 days of completed hourly candles. It uses a US equity reference only when the CoinGecko product ID and Solana mint match the underlying stock or ETF.
+3. With a configured provider, starting research authorizes one model run. The model receives public pool details, limits and training evidence, never the wallet address. It can test up to three designs, nominate one or abstain. Without a model, Ranger labels the comparison and uses three fixed designs.
+4. **View replay evidence** shows the trials and the selected design against Hold, a static range and the default policy, on a chronological 60/40 split with at least 720 traded hours per side. `npm run portfolio:verify` reproduces the active study locally.
+
+**Limits.** The venue comes from today's listings, and current fees and liquidity stand in for historical conditions. A passing result for a newly discovered asset never authorizes allocation, signing or broadcast. A stop locks monitoring without selling tokens.
+</details>
+
+<details>
+<summary><b>Managing one stock across pools</b></summary>
+
+| Mandate | Proposed allocation |
+| --- | --- |
+| Preserve exposure | Keep at least 90% of the original tokens outside LP. Use base-only bins above the current price for up to 10%. No upfront swaps. Trading through the range can still convert tokens to quote assets. |
+| Maximize yield | Allocate up to the whole quantity within owner, liquidity and swap-cost limits. A swap into the pool's quote token may be proposed. Yield is not guaranteed. |
+
+1. **Connect or simulate.** **Connect wallet** asks Phantom for the public address. Ranger reads available xStocks over Solana RPC. A wallet plan needs live CoinGecko prices, and a configured proposal owner must match the connected address. Connecting grants no signing rights. A simulation ignores wallet balances.
+2. **Discover and verify.** Each check scans up to two pages of CoinGecko's top pools for the mint, screening up to five Meteora candidates per page. Only allowlisted venues with a validated snapshot and an approved plan-specific strategy can receive a proposal. CRCLx's tracked venue is depleted, and a new listing alone does not make it eligible.
+3. **Compare.** For NVDAx, TSLAx, AMZNx and CRCLx, the automatic comparison tests fixed session designs on training data. **Run AI research** requests a model comparison for one eligible pool. Verification requires beating Hold on the test split and at least five of seven start dates.
+4. **Review.** One budget is divided across eligible pools within capacity and per-pool limits. Download unsigned transactions when available. The plan never signs or broadcasts them, and a modeled proposal is never counted as a fill.
+5. **Monitor.** The dashboard checks every five minutes while open. `npm run portfolio:watch` runs a foreground watcher with the browser closed. **Check now** or **Refresh withdrawals** requests fresh proposals.
+
+**Stop loss.** The trigger is starting USD value × (1 − stop % / 100). At or below it, Ranger locks entries and proposes withdrawing managed LP to idle tokens. Recovery does not unlock it. A stop cannot guarantee an exit price: idle tokens still carry price risk, and no check runs while both the page and watcher are closed.
+
+**Owner setup for transactions.** `SOLANA_OWNER_PUBKEY` enables discovery of the wallet's DLMM positions and unsigned transaction preparation. `SOLANA_POSITION_SIGNERS` maps tracked pools to owner-controlled position signer public keys for opens. `SOLANA_MANAGED_POSITIONS` names position accounts (or DLMM Pro position NFT mints) if discovery fails. Use a dedicated wallet: unrelated transfers, fees and rewards can distort the plan's mark. `STRATEGIST_OWNER_TOKEN` protects writes. Keep this single-owner deployment private.
+</details>
+
+## Safety and scope
+
+- `allowTokenizedStocksLive` defaults to `true` for the hackathon demo. Change it in the Policy drawer or with `PUT /api/policy`. `LIVE_TRADING_ENABLED=false` stays the default until the owner enables live signing. [xStocks product legal overview](https://docs.xstocks.fi/docs/product-legal-overview) · [Policy guard](src/engine/policy.ts)
+- The [exchange calendar](src/lib/market-hours.ts) covers 2025–26. The snapshot has no earnings calendar, and Ranger places no hedges.
+- Deliberately left out: pools outside Meteora, leverage, an external database and promised profits.
+
+## Repository map
+
+| Path | Contents |
+| --- | --- |
+| [`src/engine`](src/engine) | Agent decisions, strategy rules, policy guard, LP math, volatility and signals |
+| [`src/replay`](src/replay) | Replay runner and walk-forward verifier |
+| [`src/server`](src/server) | CoinGecko, Meteora and equity clients, agent runner, portfolio service, API handlers |
+| [`src/solana`](src/solana) | Meteora DLMM and DLMM Pro, Jupiter, SPL Memo and Privy integrations |
+| [`src/app`](src/app), [`src/components`](src/components) | Next.js dashboard |
+| [`data/snapshots/v1`](data/snapshots/v1) | Hash-pinned CoinGecko history for the 11 pools and four stocks |
+| [`data/replay/v1`](data/replay/v1), [`data/strategist/v1`](data/strategist/v1) | Replay results and the AI strategist dossier |
+| [`scripts`](scripts) | CLI entry points behind the `npm run` commands |
+| [`tests`](tests) | Vitest suite |
+| [`docs/VISION.md`](docs/VISION.md) | Goals, decisions and API contract checks |
+
+Market data provided by the [CoinGecko API](https://www.coingecko.com/en/api).

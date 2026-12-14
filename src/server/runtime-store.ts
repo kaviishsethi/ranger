@@ -236,6 +236,12 @@ export function createRuntimeStore(root = path.resolve("data/runtime")) {
   const strategistFile = path.join(root, "strategist.json");
   const lockDir = path.join(root, ".write-lock");
   const portfolioFile = path.join(root, "portfolio.json");
+  // Positions a wallet deposited through Ranger: owner -> pool -> position accounts.
+  const managedFile = path.join(root, "managed.json");
+  function readManaged(): Record<string, Record<string, string[]>> {
+    const raw = readText(managedFile);
+    return raw ? JSON.parse(raw) : {};
+  }
   function readPortfolio(): import("./portfolio").PortfolioRecord | null {
     const raw = readText(portfolioFile);
     return raw ? JSON.parse(raw) : null;
@@ -391,6 +397,16 @@ export function createRuntimeStore(root = path.resolve("data/runtime")) {
       atomicWrite(stateFile, JSON.stringify(state) + "\n");
       atomicWrite(receiptsFile, receiptLines(receipts, state.receiptEpoch));
       if (patch.receipts.length) atomicWrite(stateFile, JSON.stringify({ ...state, pendingReceipts: [] }) + "\n");
+    }),
+    readManaged: (owner: string) => readManaged()[owner] ?? {},
+    setManaged: (owner: string, pool: string, positions: string[]) => writeLocked(() => {
+      const all = readManaged();
+      const pools = { ...all[owner] };
+      if (positions.length) pools[pool] = positions;
+      else delete pools[pool];
+      if (Object.keys(pools).length) all[owner] = pools;
+      else delete all[owner];
+      atomicWrite(managedFile, JSON.stringify(all));
     }),
     resetRuntime: () => writeLocked(() => {
       atomicWrite(stateFile, JSON.stringify({

@@ -13,7 +13,7 @@ Built for the AI Agents track of [Long Tail: a CoinGecko API Hackathon on Solana
 
 ▶ **[Watch the demo (2:47)](https://github.com/kaviishsethi/ranger/releases/tag/demo)**
 
-🌐 **Live app: [ranger-production-52ee12f1.up.railway.app](https://ranger-production-52ee12f1.up.railway.app)** on live CoinGecko data. Visitors can browse every tab; starting plans, pool checks and policy changes need the owner token.
+🌐 **Live app: [ranger-production-52ee12f1.up.railway.app](https://ranger-production-52ee12f1.up.railway.app)** on live CoinGecko data. Anyone can browse every tab and deposit from Phantom; starting asset plans, tracked-pool checks and policy changes need the owner token.
 
 ## The problem
 
@@ -29,6 +29,8 @@ Tokenized stocks make this harder. NVDAx, TSLAx and other xStocks trade around t
 - **Stays inside the owner's policy:** allowed pools, capital per pool, rebalance frequency, swap-cost cap and a stop loss.
 - **Explains every decision.** Each action records the endpoint, timestamp and values behind it, plus a one-line reason.
 - **Researches new strategies with an LLM.** The AI strategist proposes rules from training data. Every idea must then survive walk-forward testing on the held-out 40% of history before the owner can apply it.
+
+- **Takes deposits and keeps them in range.** Connect Phantom, choose a pool and an amount, and Ranger swaps to the right mix, opens a volatility-sized range, then re-checks every five minutes and proposes recenters and exits. You approve each move in Phantom. See [Deposit and let Ranger manage it](#deposit-and-let-ranger-manage-it).
 
 **What the agent cannot do.** The model cannot sign, trade, submit code or loosen the owner's limits. By default Ranger prepares *unsigned* Meteora, Jupiter and SPL Memo transactions, and the owner's wallet approves them. Funds stay in the owner's wallet or their existing LP positions until the owner executes a transaction.
 
@@ -66,6 +68,15 @@ npm run strategist:run -- --mode=live  # live LLM research
 ```
 
 `--mode=propose` needs `SOLANA_OWNER_PUBKEY`. Live research needs `OPENCODE_GO_API_KEY`, `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. `npm run strategist:run -- --mode=offline` runs the strategist without a model.
+
+## Deposit and let Ranger manage it
+
+1. In **Explore**, connect Phantom and open an asset such as Solana. Pools Ranger can manage show **Deposit**: classic Meteora DLMM pools that pair two crypto majors (SOL, cbBTC, WBTC, WETH, USDC, USDT, JUP). Stock pools and DLMM Pro pools stay research only for now.
+2. Choose the token and amount, then **Review deposit**. The agent reads live CoinGecko and Meteora data and either proposes a range or explains why it is holding. The preview shows the range, the swap cost, the number of transactions and the position rent. Rent is refundable when the position closes.
+3. **Approve in Phantom** builds the sequence fresh and asks Phantom to sign it once: a Jupiter swap to the right mix, the Meteora position (new position accounts are generated in your browser and discarded after signing), and an SPL Memo receipt. Ranger sends them in order and stops at the first failure.
+4. **Managed by Ranger** lists each position with its value, range and status. While the page is open the agent re-checks every five minutes. When the price leaves the range or a danger signal fires, it proposes a recenter or exit with its reason, under the owner policy's cooldown and swap-cost limits. Nothing moves until you approve. **Withdraw** returns all liquidity, fees and rent to your wallet.
+
+Ranger never holds a key. The server only builds unsigned transactions and relays the ones your wallet signed, and only when the connected wallet pays for them. There is no deposit cap. Liquidity can be worth less than simply holding, and moves wait for you while the page is closed. [Managed deposits](src/server/managed.ts) · [Panel and dialog](src/components/managed.tsx)
 
 ## How CoinGecko API is used
 

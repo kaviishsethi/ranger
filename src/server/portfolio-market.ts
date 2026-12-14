@@ -2,7 +2,7 @@ import { PublicKey } from "@solana/web3.js";
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { assetDirectory } from "./asset-directory";
 import { assets } from "../engine/portfolio";
-import { cryptoMajor, hasCryptoReplay } from "../lib/crypto-majors";
+import { cryptoMajor, manageablePair, hasCryptoReplay } from "../lib/crypto-majors";
 import { getPoolByAddress, solUsd, TRACKED_POOLS } from "../lib/pools";
 import type { Holding, Mandate, PortfolioCandidate } from "../lib/portfolio";
 import type { PolicyConfig } from "../lib/types";
@@ -211,7 +211,9 @@ export async function discover(mint: string, policy: PolicyConfig, live: boolean
         action: "idle", tier: screen?.tier ?? "unverified", score: screen?.score ?? null,
         tvlUsd: screen?.tvlUsd ?? (pool.attributes.reserve_in_usd != null && Number.isFinite(reserve) && reserve >= 0 ? reserve : null),
         lpFeeRate: screen?.lpFeeRate ?? null, risks: screen?.flags ?? [],
-        allocatedAmount: 0, currentUsd: 0, reason, source: result.endpoint });
+        allocatedAmount: 0, currentUsd: 0, reason, source: result.endpoint,
+        ...(pool.dexId === "meteora" && typeof base === "string" && typeof quote === "string" &&
+          manageablePair(base.slice(7), quote.slice(7)) ? { manageable: { tokenX: base.slice(7), tokenY: quote.slice(7) } } : {}) });
     }
     if (result.pools.length < 20) break;
   }

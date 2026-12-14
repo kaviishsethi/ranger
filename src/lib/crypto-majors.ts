@@ -24,3 +24,8 @@ export function hasCryptoReplay(mint: string) {
 export function withCryptoMajors(directory: AssetDirectory): AssetDirectory {
   return { ...directory, assets: [...cryptoMajors, ...directory.assets.filter(a => !cryptoMajor(a.mint))] };
 }
+
+/** Ranger manages deposits in classic Meteora DLMM pools that pair two of these majors. */
+export function manageablePair(tokenX: string, tokenY: string): boolean {
+  return tokenX !== tokenY && !!cryptoMajor(tokenX) && !!cryptoMajor(tokenY);
+}

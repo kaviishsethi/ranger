@@ -11,6 +11,7 @@ type AccountListener = (key?: Key | null) => void;
 interface Phantom {
   isPhantom?: boolean;
   connect(): Promise<{ publicKey: Key }>;
+  signAllTransactions<T>(transactions: T[]): Promise<T[]>;
   disconnect(): Promise<void>;
   on(event: "accountChanged" | "disconnect", handler: AccountListener): void;
   removeListener(event: "accountChanged" | "disconnect", handler: AccountListener): void;
@@ -19,6 +20,13 @@ function provider() {
   const browser = window as Window & { phantom?: { solana?: Phantom }; solana?: Phantom };
   const solana = browser.phantom?.solana ?? browser.solana;
   return solana?.isPhantom ? solana : null;
+}
+
+/** Phantom shows one approval for the whole sequence and returns the signed transactions. */
+export async function signAllWithPhantom<T>(transactions: T[]): Promise<T[]> {
+  const phantom = provider();
+  if (!phantom) throw new Error("Phantom wasn’t detected.");
+  return phantom.signAllTransactions(transactions);
 }
 
 export function shortAddress(address: string) {

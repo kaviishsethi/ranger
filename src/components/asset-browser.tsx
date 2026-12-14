@@ -6,6 +6,7 @@ import { solUsd } from "@/lib/pools";
 import saved from "../../data/assets/solana.json";
 import { usdCompact } from "@/lib/format";
 import { AssetIcon, units } from "./portfolio-setup";
+import { DepositDialog, ManagedPanel, useManaged } from "./managed";
 import { buttonClass, fetchJson } from "./ui";
 import { shortAddress, type WalletState } from "./wallet";
 
@@ -44,24 +45,29 @@ const flags: Record<string, string> = {
   stock_spread_unmeasured: "Stock spread unknown",
 };
 
-function PoolEvidence({ result, retry }: { result?: Screen; retry: () => void }) {
+type Deposit = ((row: PortfolioCandidate) => void) | undefined;
+
+function PoolEvidence({ result, retry, deposit }: { result?: Screen; retry: () => void; deposit: Deposit }) {
   if (result === "error") return <p role="alert">The pool check failed. <button className={buttonClass.link} onClick={retry}>Retry</button></p>;
   if (!result || result === "loading") return <p role="status">Checking Meteora liquidity, fees and recent trading…</p>;
   return <>
     <p>{result.live ? "Live Meteora pools · CoinGecko" : "Historical replay snapshot"}</p>
     {result.rows.length === 0 && <p>No matching Meteora pool appeared in this scan.</p>}
-    {result.rows.map(row => <div key={row.poolAddress} className="venue-line">
+    {result.rows.map(row => <div key={row.poolAddress} className={"venue-line" + (deposit ? " with-action" : "")}>
       <a className={buttonClass.link} href={"https://www.geckoterminal.com/solana/pools/" + encodeURIComponent(row.poolAddress)}
         target="_blank" rel="noopener noreferrer" title={row.poolAddress}>{row.poolName}</a>
       <span>{row.tvlUsd == null ? "Liquidity unknown" : usdCompact(row.tvlUsd) + " liquidity"}</span>
       <span>{row.lpFeeRate == null ? "LP fee unknown" : Number((100 * row.lpFeeRate).toFixed(4)) + "% LP fee"}</span>
       <span>{row.tier === "avoid" && <strong className="text-coral">Avoid · </strong>}{row.risks?.map(f => flags[f]).filter(Boolean).slice(0, 2).join(" · ") || row.reason}</span>
+      {deposit && (row.manageable
+        ? <button className={buttonClass.secondary} onClick={() => deposit(row)}>Deposit</button>
+        : <span className="text-muted">Research only</span>)}
     </div>)}
   </>;
 }
 
-function AssetRow({ asset, holding, wallet, data, automatic }: {
-  asset: ListedAsset; holding?: Holding; wallet: WalletState; data: PortfolioView; automatic?: Screen;
+function AssetRow({ asset, holding, wallet, data, automatic, deposit }: {
+  asset: ListedAsset; holding?: Holding; wallet: WalletState; data: PortfolioView; automatic?: Screen; deposit: Deposit;
 }) {
   const [open, setOpen] = useState(false);
   const [manual, setManual] = useState<Screen>();
@@ -93,7 +99,7 @@ function AssetRow({ asset, holding, wallet, data, automatic }: {
       <a href={"https://solscan.io/token/" + asset.mint} target="_blank" rel="noopener noreferrer" className={buttonClass.link}>{asset.mint}</a>
       {asset.mint === solUsd.tokenX.address && <p>Wallet balances include native SOL and wrapped SOL. Pools use wrapped SOL.</p>}
       {owned?.displayAmount !== undefined && balance != null && <p>Unscaled balance for plan limits · {units(balance)} {asset.symbol}</p>}
-      {canScan ? <PoolEvidence result={result} retry={() => { setManual("loading"); setAttempt(n => n + 1); }} /> :
+      {canScan ? <PoolEvidence result={result} deposit={deposit} retry={() => { setManual("loading"); setAttempt(n => n + 1); }} /> :
         <p>Live pool discovery requires a CoinGecko key.</p>}
       <div className="asset-choice">
         {canScan && <p>{guidance(result, !!tracked)}</p>}
@@ -106,7 +112,7 @@ function AssetRow({ asset, holding, wallet, data, automatic }: {
   </li>;
 }
 
-function Holdings({ wallet, data }: { wallet: WalletState; data: PortfolioView }) {
+function Holdings({ wallet, data, deposit }: { wallet: WalletState; data: PortfolioView; deposit: Deposit }) {
   const [results, setResults] = useState<Record<string, Screen>>({});
   const inventory = wallet.inventory;
   useEffect(() => {
@@ -130,7 +136,7 @@ function Holdings({ wallet, data }: { wallet: WalletState; data: PortfolioView }
   return <>
     {inventory.source === "saved" && <p className="text-sm text-muted">Using the saved directory from {inventory.fetchedAt.slice(0, 10)}. New listings may be missing.</p>}
     {inventory.holdings.length === 0 ? <p>No supported assets found in this wallet. Browse assets below or try a simulation.</p> :
-      <ul>{inventory.holdings.map(h => <AssetRow key={h.mint} asset={h} holding={h} wallet={wallet} data={data} automatic={results[h.mint]} />)}</ul>}
+      <ul>{inventory.holdings.map(h => <AssetRow key={h.mint} asset={h} holding={h} wallet={wallet} data={data} automatic={results[h.mint]} deposit={deposit} />)}</ul>}
   </>;
 }
 
@@ -140,6 +146,9 @@ export function AssetBrowser({ wallet, data }: { wallet: WalletState; data: Port
   const [reload, setReload] = useState(0);
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(10);
+  const managed = useManaged(wallet.address);
+  const [depositPool, setDepositPool] = useState<PortfolioCandidate | null>(null);
+  const deposit: Deposit = wallet.address && data.livePrices ? setDepositPool : undefined;
   useEffect(() => {
     if (!data.livePrices) return;
     const controller = new AbortController();
@@ -153,9 +162,11 @@ export function AssetBrowser({ wallet, data }: { wallet: WalletState; data: Port
     (a.mint === solUsd.tokenX.address && search === "wsol") ||
     (a.symbol + " " + a.name).toLowerCase().includes(search));
   return <>
+    {depositPool && wallet.address && <DepositDialog pool={depositPool} wallet={wallet} managed={managed} onClose={() => setDepositPool(null)} />}
+    <ManagedPanel managed={managed} />
     {wallet.address && <section>
       <div className="market-title"><h2>Your assets</h2><button className={buttonClass.link + " text-sm"} onClick={wallet.refresh}>Refresh balances</button></div>
-      {wallet.inventory ? <Holdings key={wallet.address} wallet={wallet} data={data} /> :
+      {wallet.inventory ? <Holdings key={wallet.address} wallet={wallet} data={data} deposit={deposit} /> :
         wallet.balanceError ? <p role="alert">{wallet.balanceError} <button className={buttonClass.link} onClick={wallet.refresh}>Retry</button></p> :
           <p role="status">Reading Solana token accounts…</p>}
     </section>}
@@ -167,7 +178,7 @@ export function AssetBrowser({ wallet, data }: { wallet: WalletState; data: Port
       {failed && <p role="alert">Couldn’t refresh the directory. <button className={buttonClass.link} onClick={() => { setFailed(false); setReload(n => n + 1); }}>Retry</button></p>}
       <p className="directory-meta">{directory.source === "saved" ? "Saved" : "CoinGecko"} directory · {directory.fetchedAt.slice(0, 10)} · {matches.length} {search ? "matches" : "Solana assets"}</p>
       {!matches.length && <p>No matching assets. Try a ticker or Solana mint.</p>}
-      <ul>{matches.slice(0, limit).map(asset => <AssetRow key={asset.mint} asset={asset} wallet={wallet} data={data} />)}</ul>
+      <ul>{matches.slice(0, limit).map(asset => <AssetRow key={asset.mint} asset={asset} wallet={wallet} data={data} deposit={deposit} />)}</ul>
       {matches.length > limit && <button className={buttonClass.secondary + " mt-4"} onClick={() => setLimit(n => n + 20)}>Show more assets</button>}
     </section>
   </>;

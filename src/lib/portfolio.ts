@@ -18,6 +18,8 @@ export interface PortfolioCandidate {
   allocatedAmount: number; // proposed allocation in base token equivalents
   currentUsd: number; // observed LP value
   source: string;
+  // Set when Ranger can take a deposit here: a classic DLMM pool pairing two crypto majors.
+  manageable?: { tokenX: string; tokenY: string };
 }
 
 export interface Portfolio extends Mandate {

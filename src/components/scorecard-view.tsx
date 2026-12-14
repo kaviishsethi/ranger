@@ -26,7 +26,7 @@ function H2({ id, children, sub }: { id: string; children: ReactNode; sub?: Reac
   return (
     <div className="mb-3 flex flex-col gap-1.5 sm:mb-4">
       <h2 tabIndex={-1} id={id} className="m-0 text-[24px] leading-[1.18] font-semibold tracking-[-0.01em] text-ink sm:text-[26px]">{children}</h2>
-      {sub && <p className="m-0 max-w-[70ch] text-[15px] leading-[1.5] text-ink-soft">{sub}</p>}
+      {sub && <p className="m-0 max-w-[62ch] text-[15px] leading-[1.5] text-ink-soft">{sub}</p>}
     </div>
   );
 }
@@ -105,12 +105,12 @@ export function ScorecardView({ scorecard, strategist, pool, onPoolChange, onIns
         <H2 id="method">Method and data notes</H2>
         <div className="flex flex-col">
           <Disclosure summary={`Data notes (${scorecard.dataNotes.length})`}>
-            <ul className="m-0 flex max-w-[70ch] flex-col gap-2 pl-5 text-[14px] leading-[1.5] text-ink-soft marker:text-muted">
+            <ul className="m-0 flex max-w-[62ch] flex-col gap-2 pl-5 text-[14px] leading-[1.5] text-ink-soft marker:text-muted">
               {scorecard.dataNotes.map((note) => <li key={note}>{note}</li>)}
             </ul>
           </Disclosure>
           <Disclosure summary={`Backtest assumptions (${scorecard.assumptions.length})`}>
-            <ol className="m-0 flex max-w-[70ch] flex-col gap-2 pl-5 text-[14px] leading-[1.5] text-ink-soft marker:text-muted">
+            <ol className="m-0 flex max-w-[62ch] flex-col gap-2 pl-5 text-[14px] leading-[1.5] text-ink-soft marker:text-muted">
               {scorecard.assumptions.map((line) => <li key={line}>{line}</li>)}
             </ol>
           </Disclosure>
@@ -301,7 +301,7 @@ function PoolsTable({ scorecard }: { scorecard: Scorecard }) {
         Per-pool backtest performance
       </H2>
       <PoolLedger pools={scorecard.pools} />
-      <ScrollTable label="Per-pool backtest performance" className="max-sm:hidden">
+      <ScrollTable label="Per-pool backtest table, scrolls sideways" className="max-sm:hidden">
         <table className="num w-full min-w-[1040px] border-collapse text-[14px]">
           <thead>
             <tr className="border-b border-line-strong">
@@ -411,7 +411,7 @@ function AuditSection({ weekend, audit, onInspect }: {
           <WeekendDetail weekend={weekend} />
         </Disclosure>
         <Disclosure summary="Scoring method, as the engine records it">
-          <div className="flex max-w-[70ch] flex-col gap-3 text-[14px] leading-[1.55] text-ink-soft">
+          <div className="flex max-w-[62ch] flex-col gap-3 text-[14px] leading-[1.55] text-ink-soft">
             <p className="m-0">{audit.method}</p>
             <p className="m-0">{weekend.definition}</p>
           </div>

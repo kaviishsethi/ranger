@@ -31,15 +31,15 @@ interface Location { view: View; pool: string | null; receipt: string | null; re
 type HistoryState = Location & { evidence?: boolean; auditReceipt?: string };
 
 const tabs: { value: View; label: string }[] = [
-  { value: "portfolio", label: "Explore" },
   { value: "positions", label: "Pools" },
+  { value: "portfolio", label: "Explore" },
   { value: "receipts", label: "Activity" },
   { value: "scorecard", label: "Backtests" },
 ];
 
 /** Single-key shortcuts: all of them, `?` included, switch off together (WCAG 2.1.4). */
 const shortcuts: { keys: string[]; action: string }[] = [
-  { keys: ["1", "2", "3", "4"], action: "Explore, Pools, Activity, Backtests" },
+  { keys: ["1", "2", "3", "4"], action: "Pools, Explore, Activity, Backtests" },
   { keys: ["/"], action: "Focus the view’s filter" },
   { keys: ["P"], action: "Open pool settings" },
   { keys: ["R"], action: "Focus the pool check button" },
@@ -62,7 +62,7 @@ const SHORTCUTS_KEY = "ranger:single-key-shortcuts";
 /** The URL for a location, so reload, back and forward, and bookmarks land on the same screen. */
 function urlFor({ view, pool, receipt, receiptSource }: Location) {
   const query = new URLSearchParams();
-  if (view !== "portfolio") query.set("tab", tabNames[view]);
+  if (view !== "positions") query.set("tab", tabNames[view]);
   if (pool) query.set("pool", pool);
   if (view === "receipts" && receipt) {
     query.set("decision", receipt);

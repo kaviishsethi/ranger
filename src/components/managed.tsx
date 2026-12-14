@@ -3,7 +3,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Keypair, VersionedTransaction } from "@solana/web3.js";
 import { X } from "lucide-react";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useState } from "react";
 import { cryptoMajor } from "@/lib/crypto-majors";
 import { usdCompact } from "@/lib/format";
 import type { ManagedMove, ManagedStatus } from "@/server/managed";
@@ -84,6 +84,12 @@ function Result({ outcome }: { outcome: Outcome | null }) {
   </p>;
 }
 
+const moveHeadline: Record<string, string> = {
+  open: "open a new range", reenter_open: "re-open your range", recenter: "move your range to follow the price",
+  widen_pre_close: "widen your range", exit_danger: "exit to tokens in your wallet", close: "exit to tokens in your wallet",
+  park_weekend: "step aside until the market reopens", park_session: "step aside until the market reopens",
+};
+
 function ManagedCard({ status, managed }: { status: ManagedStatus; managed: Managed }) {
   const [busy, setBusy] = useState("");
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -115,7 +121,10 @@ function ManagedCard({ status, managed }: { status: ManagedStatus; managed: Mana
       <span>Range {price(status.lowerPrice)}–{price(status.upperPrice)}</span>
       <span>Price {price(status.price)}</span>
     </p>
-    {status.move ? <p><strong>Ranger recommends:</strong> {status.move.reason}</p> : <p>{status.note ?? "Holding. No move needed."}</p>}
+    {status.move ? <div>
+      <p><strong>Ranger recommends: {moveHeadline[status.move.kind] ?? "a change to your position"}.</strong></p>
+      <details><summary>Agent’s reasoning</summary><p>{status.move.reason}</p></details>
+    </div> : <p>{status.note ?? "Holding. No move needed."}</p>}
     <div className="managed-actions">
       {status.move && <button className={buttonClass.primary} disabled={!!busy} onClick={() => run("approve", rebuild)}>
         {busy === "approve" ? "Waiting for Phantom…" : "Approve in Phantom"}
@@ -130,10 +139,11 @@ function ManagedCard({ status, managed }: { status: ManagedStatus; managed: Mana
 }
 
 export function ManagedPanel({ managed }: { managed: Managed }) {
+  const heading = useId();
   const { statuses, error } = managed;
   if (!managed.owner || (!error && !statuses?.length)) return null;
-  return <section className="managed">
-    <div className="market-title"><h2>Managed by Ranger</h2>
+  return <section className="managed" data-deposits tabIndex={-1} aria-labelledby={heading}>
+    <div className="market-title"><h2 id={heading}>Your deposits</h2>
       <button className={buttonClass.link + " text-sm"} onClick={() => void managed.refresh()}>Check now</button></div>
     <p className="text-sm text-muted">Ranger re-checks these positions every five minutes while this page is open. Every rebalance or exit waits for your approval in Phantom.</p>
     {error && <p role="alert" className="plan-error">{error}</p>}
@@ -151,7 +161,7 @@ export function DepositProvider({ wallet, children }: { wallet: WalletState; chi
   if (pool && !wallet.address && !wallet.dialog) setPool(null);
   const deposit = (next: DepositPool) => {
     setPool(next);
-    if (!wallet.address) wallet.open();
+    if (!wallet.address) wallet.connectToDeposit(next.name);
   };
   return <Deposits value={{ managed, deposit }}>
     {children}
@@ -165,6 +175,34 @@ export function useDeposits() {
   return value;
 }
 
+const fmt = (value: number, digits = 4) => Number(value.toFixed(digits)).toLocaleString("en-US", { maximumFractionDigits: digits });
+
+/** Scrolls to the deposits panel on whichever tab is showing. */
+function showDeposits() {
+  const panel = Array.from(document.querySelectorAll<HTMLElement>("[data-deposits]")).find((el) => el.offsetParent);
+  panel?.scrollIntoView({ behavior: "smooth", block: "start" });
+  panel?.focus({ preventScroll: true });
+}
+
+function PlanSummary({ move, pool, amount, symbol }: {
+  move: ManagedMove; pool: { tokenX: { symbol: string }; tokenY: { symbol: string } }; amount: number; symbol: string;
+}) {
+  const plan = move.plan;
+  const rentUsd = plan?.solUsd ? move.rentSol * plan.solUsd : null;
+  // Rent is refunded on withdrawal, but a small deposit should not lock more than it earns on.
+  const heavyRent = plan && rentUsd !== null && rentUsd > plan.valueUsd * 0.25;
+  return <div className="deposit-preview">
+    <dl>
+      <div><dt>You deposit</dt><dd>{fmt(amount, 6)} {symbol}{plan && <> · ≈ {usdCompact(plan.valueUsd)}</>}</dd></div>
+      {plan && <div><dt>Earns fees while</dt><dd>{pool.tokenX.symbol} is {price(plan.lowerPrice)}–{price(plan.upperPrice)} {pool.tokenY.symbol}</dd></div>}
+      <div><dt>Refundable rent</dt><dd>{fmt(move.rentSol, 3)} SOL{rentUsd !== null && <> · ≈ {usdCompact(rentUsd)}</>}</dd></div>
+      <div><dt>Approval</dt><dd>Once in Phantom ({move.transactions.length} transactions)</dd></div>
+    </dl>
+    {heavyRent && <p className="deposit-warning">The rent is large next to this deposit. You get it back when you withdraw, but a bigger deposit, or a pool with wider price steps, uses it better.</p>}
+    <details><summary>Agent’s reasoning</summary><p>{move.reason}</p></details>
+  </div>;
+}
+
 function DepositDialog({ pool: target, wallet, managed, onClose }: {
   pool: DepositPool; wallet: WalletState; managed: Managed; onClose: () => void;
 }) {
@@ -174,19 +212,26 @@ function DepositDialog({ pool: target, wallet, managed, onClose }: {
   const balance = (mint: string) => wallet.balances?.[mint] ?? 0;
   const [token, setToken] = useState<"x" | "y">(balance(pool.tokenX.address) > 0 || !balance(pool.tokenY.address) ? "x" : "y");
   const [amount, setAmount] = useState("");
-  const [preview, setPreview] = useState<Prepared | null>(null);
+  const [preview, setPreview] = useState<(Prepared & { amount?: number }) | null>(null);
   const [busy, setBusy] = useState("");
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const asset = token === "x" ? pool.tokenX : pool.tokenY;
-  const max = Math.max(0, balance(asset.address) - (asset.address === SOL_MINT ? SOL_KEEP : 0));
+  const held = balance(asset.address);
+  const max = Math.max(0, held - (asset.address === SOL_MINT ? SOL_KEEP : 0));
+  const value = Number(amount);
+  const invalid = !amount ? "" : !(value > 0) ? "Enter an amount above zero." : value > held ? `More than your ${fmt(held)} ${asset.symbol}.` : "";
   const owner = wallet.address!;
-  const request = (signers: string[]) => post<Prepared>({ action: "deposit", owner, poolAddress, mint: asset.address, amount: Number(amount), signers });
+  // The server may shrink a SOL deposit to leave room for rent; approval uses the amount it planned.
+  const planned = preview?.amount ?? value;
+  const request = (size: number) => (signers: string[]) =>
+    post<Prepared & { amount?: number }>({ action: "deposit", owner, poolAddress, mint: asset.address, amount: size, signers });
+  const edit = (next: string) => { setAmount(next); setPreview(null); setOutcome(null); };
 
   async function review() {
     setBusy("review");
     setOutcome(null);
     try {
-      setPreview(await request(Array.from({ length: 4 }, () => Keypair.generate().publicKey.toBase58())));
+      setPreview(await request(value)(Array.from({ length: 4 }, () => Keypair.generate().publicKey.toBase58())));
     } catch (failure) {
       setPreview({ move: null, note: message(failure) });
     } finally {
@@ -196,7 +241,7 @@ function DepositDialog({ pool: target, wallet, managed, onClose }: {
   async function deposit() {
     setBusy("deposit");
     try {
-      const result = await approve(owner, poolAddress, request);
+      const result = await approve(owner, poolAddress, request(planned));
       setOutcome(result);
       if (result.tone === "ok") { setPreview(null); wallet.refresh(); }
     } catch (failure) {
@@ -206,6 +251,7 @@ function DepositDialog({ pool: target, wallet, managed, onClose }: {
       void managed.refresh();
     }
   }
+  const done = outcome?.tone === "ok";
 
   return <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <Dialog.Portal>
@@ -214,36 +260,50 @@ function DepositDialog({ pool: target, wallet, managed, onClose }: {
         <Dialog.Close aria-label="Close" className="absolute top-3 right-3 grid size-10 cursor-pointer place-items-center"><X size={18} /></Dialog.Close>
         <Dialog.Title className="text-2xl font-semibold tracking-tight text-ink">Deposit into {pool.name}</Dialog.Title>
         <Dialog.Description className="text-sm text-ink-soft">
-          Ranger swaps to the right mix, opens a range sized from recent volatility and keeps it centered. Each rebalance or exit waits for your approval in Phantom while this page is open. Liquidity can be worth less than simply holding.
+          Ranger opens a price range sized to recent volatility and moves it when the price leaves.
         </Dialog.Description>
-        <div className="deposit-token" role="radiogroup" aria-label="Token to deposit">
-          {(["x", "y"] as const).map((side) => {
-            const t = side === "x" ? pool.tokenX : pool.tokenY;
-            return <button key={side} role="radio" aria-checked={token === side}
-              className={token === side ? buttonClass.primary : buttonClass.secondary}
-              onClick={() => { setToken(side); setPreview(null); setAmount(""); }}>
-              {t.symbol} · {Number(balance(t.address).toFixed(4))}
-            </button>;
-          })}
-        </div>
-        <label className="deposit-amount">
-          <span>Amount of {asset.symbol}</span>
-          <span className="deposit-input">
-            <input inputMode="decimal" value={amount} placeholder="0.0" aria-label={"Amount of " + asset.symbol}
-              onChange={(e) => { setAmount(e.target.value.replace(/[^0-9.]/g, "")); setPreview(null); }} />
-            <button type="button" className={buttonClass.link} onClick={() => { setAmount(String(Number(max.toFixed(6)))); setPreview(null); }}>Max</button>
-          </span>
-        </label>
-        {preview && (preview.move ? <div className="deposit-preview">
-          <p><strong>Ranger’s plan:</strong> {preview.move.reason.replace(/^Opened: /, "Open ")}</p>
-          <p>{preview.move.transactions.length} transactions, signed once in Phantom. Refundable position rent: {preview.move.rentSol.toFixed(3)} SOL.</p>
-        </div> : <p role="alert" className="plan-error">{preview.note}</p>)}
-        <Result outcome={outcome} />
-        {preview?.move ? <button className={buttonClass.primary} disabled={!!busy} onClick={deposit}>
-          {busy === "deposit" ? "Waiting for Phantom…" : "Approve in Phantom"}
-        </button> : <button className={buttonClass.primary} disabled={!!busy || !(Number(amount) > 0) || Number(amount) > balance(asset.address)} onClick={review}>
-          {busy === "review" ? "Asking the agent…" : "Review deposit"}
-        </button>}
+        {done ? <>
+          <Result outcome={outcome} />
+          <button className={buttonClass.primary} onClick={() => { onClose(); requestAnimationFrame(showDeposits); }}>View your deposit</button>
+        </> : <>
+          <div className="deposit-token" role="radiogroup" aria-label="Token to deposit">
+            {(["x", "y"] as const).map((side) => {
+              const t = side === "x" ? pool.tokenX : pool.tokenY;
+              return <button key={side} role="radio" aria-checked={token === side}
+                className={token === side ? buttonClass.primary : buttonClass.secondary}
+                onClick={() => { setToken(side); edit(""); }}>
+                {t.symbol} · {fmt(balance(t.address))}
+              </button>;
+            })}
+          </div>
+          <label className="deposit-amount">
+            <span>Amount</span>
+            <span className="deposit-input" data-invalid={!!invalid || undefined}>
+              <input inputMode="decimal" value={amount} placeholder="0.0" aria-label={"Amount of " + asset.symbol}
+                aria-invalid={!!invalid} onChange={(e) => edit(e.target.value.replace(/[^0-9.]/g, ""))} />
+              <span className="deposit-unit">{asset.symbol}</span>
+              <button type="button" className="deposit-max" onClick={() => edit(String(Number(max.toFixed(6))))}>Max</button>
+            </span>
+            {invalid && <span role="alert" className="text-coral">{invalid}</span>}
+          </label>
+          {preview && (preview.move ? <>
+            {preview.amount !== undefined && preview.amount < value && <p className="plan-note">
+              Adjusted to {fmt(preview.amount, 6)} SOL to leave room for the refundable rent and fees.
+            </p>}
+            <PlanSummary move={preview.move} pool={pool} amount={planned} symbol={asset.symbol} />
+          </> : <p role="alert" className="plan-error">{preview.note}</p>)}
+          <Result outcome={outcome} />
+          {preview?.move ? <button className={buttonClass.primary} disabled={!!busy} onClick={deposit}>
+            {busy === "deposit" ? "Waiting for Phantom…" : "Approve in Phantom"}
+          </button> : <button className={buttonClass.primary} disabled={!!busy || !(value > 0) || !!invalid} onClick={review}>
+            {busy === "review" ? "Asking the agent…" : "Review deposit"}
+          </button>}
+          <ul className="deposit-next">
+            <li>While this page is open, Ranger checks your range every five minutes.</li>
+            <li>Every rebalance or exit asks for your approval in Phantom. Withdraw any time.</li>
+            <li>Liquidity can end up worth less than simply holding.</li>
+          </ul>
+        </>}
       </Dialog.Popup>
     </Dialog.Portal>
   </Dialog.Root>;

@@ -210,7 +210,7 @@ export function StrategistSection({
             <h2 tabIndex={-1} id="strategist" className="m-0 text-[24px] leading-[1.18] font-semibold tracking-[-0.01em] text-ink sm:text-[26px]">
               AI Strategist
             </h2>
-            <p className="m-0 max-w-[70ch] text-[15px] leading-[1.5] text-ink-soft">
+            <p className="m-0 max-w-[62ch] text-[15px] leading-[1.5] text-ink-soft">
               No verified strategist dossier is loaded yet. Run deterministic verification offline or connect an LLM key to compare strategy designs.
             </p>
           </div>
@@ -245,7 +245,7 @@ export function StrategistSection({
           <h2 tabIndex={-1} id="strategist" className="m-0 text-[24px] leading-[1.18] font-semibold tracking-[-0.01em] text-ink sm:text-[26px]">
             AI Strategist
           </h2>
-          <p className="m-0 max-w-[74ch] text-[15px] leading-[1.5] text-ink-soft">
+          <p className="m-0 max-w-[64ch] text-[15px] leading-[1.5] text-ink-soft">
             {providerStatus.configured
               ? "For tokenized stocks, the agent compares withdrawing before the close with holding through confirmed after-hours trading. It uses the first 60% of history and leaves the remaining 40% for independent testing."
               : "Offline research starts with tokenized stocks. Compare regular hours, stock price ranges and after-hours strategies on a 60/40 split."}
@@ -337,7 +337,7 @@ export function StrategistSection({
             </Disclosure>
           )}
           {research.selectedTrialId === 0 && (
-            <p className="m-0 max-w-[74ch] text-[15px] leading-normal wrap-anywhere text-ink-soft">
+            <p className="m-0 max-w-[64ch] text-[15px] leading-normal wrap-anywhere text-ink-soft">
               <strong>No nomination.</strong> {research.rationale}
             </p>
           )}
@@ -441,7 +441,7 @@ export function StrategistSection({
                           <strong>Blocked by </strong>{failed.map((gate) => gateLabels[gate.id]).join(", ")}
                         </p>
                       )}
-                      <p className="m-0 max-w-[74ch] text-[14px] leading-[1.5] wrap-anywhere text-ink-soft">
+                      <p className="m-0 max-w-[64ch] text-[14px] leading-[1.5] wrap-anywhere text-ink-soft">
                         {live && <strong>Agent’s rationale · </strong>}{proposal.rationale}
                       </p>
                       {!research && <div className="mt-0.5 flex flex-wrap gap-1.5">
@@ -688,7 +688,7 @@ export function StrategistSection({
         </Disclosure>}
 
         <Disclosure summary={`Walk-forward verification rules (${dossier.assumptions.length})`}>
-          <ol className="m-0 flex max-w-[74ch] flex-col gap-2 pl-5 text-[14px] leading-[1.5] text-ink-soft marker:text-muted">
+          <ol className="m-0 flex max-w-[64ch] flex-col gap-2 pl-5 text-[14px] leading-[1.5] text-ink-soft marker:text-muted">
             {dossier.assumptions.map((line) => <li key={line}>{line}</li>)}
           </ol>
         </Disclosure>

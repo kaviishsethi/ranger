@@ -26,7 +26,9 @@ const FEE_BUFFER_SOL = 0.02;
 const UNCAPPED = Number.MAX_SAFE_INTEGER;
 
 type Transactions = RuntimeProposal["transactions"];
-export interface ManagedMove { kind: string; reason: string; transactions: Transactions; rentSol: number }
+/** The range a move opens, in pair units (tokenY per tokenX), for a plain-language summary. */
+export interface ManagedPlan { valueUsd: number; lowerPrice: number; upperPrice: number; solUsd: number | null }
+export interface ManagedMove { kind: string; reason: string; transactions: Transactions; rentSol: number; plan?: ManagedPlan }
 export interface ManagedStatus {
   poolAddress: string;
   name: string;
@@ -114,9 +116,14 @@ async function propose(input: {
   if (failed) {
     return { step, move: null, note: "Solana rejected the first transaction in simulation. Check that the wallet holds the tokens plus about 0.1 SOL for fees and account rent." };
   }
-  const bins = "lowerBinId" in receipt.action ? receipt.action.upperBinId - receipt.action.lowerBinId + 1 : 0;
+  const action = receipt.action;
+  const bins = "lowerBinId" in action ? action.upperBinId - action.lowerBinId + 1 : 0;
   const rentSol = bins ? await getPositionRentExemption(createSolanaConnection(), new BN(bins)) / LAMPORTS_PER_SOL : 0;
-  return { step, move: { kind: receipt.action.kind, reason: receipt.reason, transactions: proposal.transactions, rentSol }, note: null };
+  const { pool } = input;
+  const solUsd = pool.tokenX.address === SOL_MINT ? frame.bar.usdClose : pool.tokenY.address === SOL_MINT ? frame.bar.quoteUsd : null;
+  const plan = "lowerPrice" in action
+    ? { valueUsd: action.capitalUsd, lowerPrice: action.lowerPrice, upperPrice: action.upperPrice, solUsd } : undefined;
+  return { step, move: { kind: action.kind, reason: receipt.reason, transactions: proposal.transactions, rentSol, plan }, note: null };
 }
 
 export async function prepareDeposit(body: Record<string, unknown>) {
@@ -130,18 +137,32 @@ export async function prepareDeposit(body: Record<string, unknown>) {
     throw new RuntimeInputError("Ranger already manages a position for this wallet in this pool. Withdraw it before depositing again.");
   }
   const policy = uncapped(runtimeStore.readPolicy(), pool);
-  const { frame } = await readMarket(pool, policy);
-  const before = createAgentState(pool.address, 0, side === "x" ? { x: amount, y: 0 } : { x: 0, y: amount });
-  const { move, note } = await propose({ pool, owner, signers: signerKeys(body.signers), before, policy, frame, managed: [] });
+  const signers = signerKeys(body.signers);
+  const [{ frame }, lamports] = await Promise.all([readMarket(pool, policy), createSolanaConnection().getBalance(owner)]);
+  const plan = (size: number) => propose({
+    pool, owner, signers, policy, frame, managed: [],
+    before: createAgentState(pool.address, 0, side === "x" ? { x: size, y: 0 } : { x: 0, y: size }),
+  });
+  let { move, note } = await plan(amount);
   if (!move) return { poolAddress: pool.address, move, note: note ?? "Ranger is holding: no entry right now." };
-  const depositSol = body.mint === SOL_MINT ? amount : 0;
-  const neededSol = depositSol + move.rentSol + FEE_BUFFER_SOL;
-  const balanceSol = await createSolanaConnection().getBalance(owner) / LAMPORTS_PER_SOL;
-  if (balanceSol < neededSol) {
-    return { poolAddress: pool.address, move: null, note: `This deposit needs ${neededSol.toFixed(3)} SOL in the wallet ` +
-      `(${depositSol ? depositSol + " SOL deposit + " : ""}${move.rentSol.toFixed(3)} SOL refundable position rent + fees). The wallet holds ${balanceSol.toFixed(4)} SOL.` };
+  const balanceSol = lamports / LAMPORTS_PER_SOL;
+  const reserveSol = move.rentSol + FEE_BUFFER_SOL;
+  const isSol = body.mint === SOL_MINT;
+  let deposit = amount;
+  // Rent follows the range, not the amount, so a SOL deposit that runs into it shrinks to fit (Max lands here).
+  // A small margin absorbs the rent moving a few bins when the range is re-planned at the new size.
+  const fit = Math.floor((balanceSol - reserveSol - 0.005) * 1e6) / 1e6;
+  if (isSol && amount + reserveSol > balanceSol && fit >= 0.01) {
+    deposit = fit;
+    ({ move, note } = await plan(fit));
+    if (!move) return { poolAddress: pool.address, move, note: note ?? "Ranger is holding: no entry right now." };
   }
-  return { poolAddress: pool.address, move, note: null };
+  const neededSol = (isSol ? deposit : 0) + reserveSol;
+  if (balanceSol < neededSol) {
+    return { poolAddress: pool.address, move: null, note: `This pool needs ${reserveSol.toFixed(3)} SOL for refundable position rent and fees` +
+      `${isSol ? " on top of the deposit" : ""}. The wallet holds ${balanceSol.toFixed(4)} SOL.` };
+  }
+  return { poolAddress: pool.address, move, note: null, amount: deposit };
 }
 
 export async function checkManaged(body: Record<string, unknown>): Promise<ManagedStatus[]> {

@@ -68,12 +68,12 @@ export function PositionsView({
       <div className="pool-intro">
         <div>
           <h1 id="heading-positions" tabIndex={-1} className="font-semibold text-ink outline-none">Meteora pools</h1>
-          <p>Ranger checks each pool and suggests when to enter, rebalance or exit. Open a crypto pool to deposit: Ranger keeps it in range and you approve each move in Phantom.</p>
+          <p>Deposit into a crypto pool and Ranger keeps it in range. You approve every move in Phantom. The agent also tracks stock pools as research.</p>
         </div>
         <div className="pool-actions">
           <ComparePoolsDialog />
           <button type="button" ref={runButton} aria-keyshortcuts={singleKeys ? "R" : undefined}
-            className={buttonClass.primary} onClick={onRunCheck} disabled={running}>
+            className={buttonClass.secondary} onClick={onRunCheck} disabled={running}>
             {running ? <><LoaderCircle aria-hidden size={15} className="motion-safe:animate-spin" />Checking…</> : `Check ${positions.length} pools`}
           </button>
         </div>
@@ -99,9 +99,12 @@ export function PositionsView({
         </div>
         {shown.length ? (
           <>
-            <div className="pool-grid pool-head" aria-hidden>
-              <span>Pool</span><span>Price</span><span>24h change</span><span className="volume">24h volume</span>
-              <span className="range-cell">Liquidity range</span><span>Status</span>
+            <div className="pool-line pool-head" aria-hidden>
+              <div className="pool-grid">
+                <span>Pool</span><span>Price</span><span>24h change</span><span className="volume">24h volume</span>
+                <span className="range-cell">Agent’s range</span><span>Agent signal</span>
+              </div>
+              <span />
             </div>
             <ul className="list-none p-0">
               {shown.map((p) => (
@@ -125,7 +128,7 @@ export function PositionsView({
           <p className="max-w-prose text-sm">
             Prices use the second token in each pair. Change and volume cover the 24 hours through the last hourly candle.
             The marker shows the pool price at the last check. Each range has its own scale.
-            Ranger models positions unless it can verify them in a wallet.
+            The agent’s range and signal describe Ranger’s own test position in each pool, not your deposit; your deposits are listed above the table.
           </p>
         </Disclosure>
       </div>
@@ -143,7 +146,7 @@ function PositionRow({ position: p, open, onToggle, managed, deposit, onOpenRece
   const variant = p.name.match(/\((.*)\)$/)?.[1] ?? (p.tokenX.symbol === "SOL" ? "DLMM" : null);
   const isStock = p.assetClass === "tokenized_stock";
   return (
-    <li className="pool-item">
+    <li className="pool-item pool-line">
       <button type="button" className="pool-grid pool-row" onClick={onToggle} aria-expanded={open}
         aria-controls={open ? `detail-${p.address}` : undefined}>
         <span className="pool-name">
@@ -172,17 +175,22 @@ function PositionRow({ position: p, open, onToggle, managed, deposit, onOpenRece
         <span className="pool-status" data-tone={status.tone}>{status.label}</span>
         <ChevronDown aria-hidden className="row-chevron" size={17} />
       </button>
+      <div className="pool-action">
+        {deposit && (managed ? <span className="text-sm text-muted">Deposited</span>
+          : <button type="button" className={buttonClass.primary} aria-label={`Deposit into ${p.name}`}
+            onClick={() => deposit({ address: p.address, name: p.name, tokenX: p.tokenX.address, tokenY: p.tokenY.address })}>Deposit</button>)}
+      </div>
       {open && (
         <div className="pool-detail" id={`detail-${p.address}`}>
           {state === "none" && <p>{statusMeta[p.status].idle}</p>}
           <dl>
             {p.volume24hUsd !== null && <div className="detail-volume"><dt>24h volume</dt><dd>{usd(p.volume24hUsd)}</dd></div>}
             <div><dt>Data as of</dt><dd>{p.ts === null ? "Unchecked" : utc(p.ts)}</dd></div>
-            {p.deployedUsd !== null && <div><dt>{p.observedOnChain ? "On-chain" : "Modeled"} capital</dt><dd>{usd(p.deployedUsd)}</dd></div>}
+            {p.deployedUsd !== null && <div><dt>{p.observedOnChain ? "Agent’s on-chain capital" : "Agent’s test capital"}</dt><dd>{usd(p.deployedUsd)}</dd></div>}
             {p.usdClose !== null && quote !== "USDC" && <div><dt>USD close</dt><dd>{usd(p.usdClose)}</dd></div>}
-            {p.halfWidthPct !== null && <div><dt>Half-width</dt><dd>±{pct(p.halfWidthPct, { digits: 1 })}</dd></div>}
-            {p.distanceToEdgePct !== null && <div><dt>{state === "out" ? "Outside range" : "Nearest edge"}</dt><dd>{pct(Math.abs(p.distanceToEdgePct))}</dd></div>}
-            {p.lowerBinId !== null && p.upperBinId !== null && <div><dt>Bins</dt><dd>{binSpan(p.lowerBinId, p.upperBinId)}</dd></div>}
+            {p.halfWidthPct !== null && <div><dt>Range width</dt><dd>±{pct(p.halfWidthPct, { digits: 1 })}</dd></div>}
+            {p.distanceToEdgePct !== null && <div><dt>{state === "out" ? "Outside range by" : "Distance to edge"}</dt><dd>{pct(Math.abs(p.distanceToEdgePct))}</dd></div>}
+            {p.lowerBinId !== null && p.upperBinId !== null && <div><dt>Meteora bins</dt><dd>{binSpan(p.lowerBinId, p.upperBinId)}</dd></div>}
             {isStock && <>
               <div><dt>vs {p.equityTicker} close</dt><dd>{p.stockSpreadPct === null ? "No reference" : pct(p.stockSpreadPct, { signed: true })}
                 {p.lastRegularCloseUsd !== null && ` · ${usd(p.lastRegularCloseUsd)}`}</dd></div>
@@ -191,10 +199,7 @@ function PositionRow({ position: p, open, onToggle, managed, deposit, onOpenRece
           </dl>
           {p.strategyProfile && <p>Verified profile · {p.strategyProfile.title}</p>}
           {p.complianceMode === "paused" && <p className="text-amber">Stock transactions are disabled in Pool settings.</p>}
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-            {deposit && (managed ? <span className="text-sm text-muted">Your deposit here is managed above.</span>
-              : <button type="button" className={buttonClass.primary}
-                onClick={() => deposit({ address: p.address, name: p.name, tokenX: p.tokenX.address, tokenY: p.tokenY.address })}>Deposit</button>)}
+          <div className="flex flex-wrap gap-x-6">
             {p.ts !== null && <ArrowAction onClick={() => onOpenReceipts(p.address)} label={`Activity for ${p.name}`}>View activity</ArrowAction>}
             <ArrowAction onClick={() => onOpenScorecard(p.address)} label={`Backtest for ${p.name}`}>View backtest</ArrowAction>
           </div>

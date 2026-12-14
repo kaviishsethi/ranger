@@ -40,7 +40,7 @@ export function usePhantom() {
   const [address, setAddress] = useState<string | null>(null);
   const [inventory, setInventory] = useState<WalletInventory | null>(null);
   const [selection, select] = useState<Selection | null>(null);
-  const [dialog, setDialog] = useState<{ symbol?: string } | null>(null);
+  const [dialog, setDialog] = useState<{ symbol?: string; deposit?: string } | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
@@ -137,6 +137,7 @@ export function usePhantom() {
     address, inventory, balances: inventory?.balances, balanceError, selection, select, dialog, connecting, missing, error, connect, close, simulate,
     refresh: () => address && void readBalances(address),
     open: () => setDialog({}),
+    connectToDeposit: (pool: string) => setDialog({ deposit: pool }),
     research: (product: ListedAsset) => select({ symbol: product.symbol, product, wallet: null }),
     manage: (holding: Holding) => { if (address) select({ symbol: holding.symbol, wallet: address, holding }); },
     plan: (symbol: string) => address ? select({ symbol, wallet: address }) : setDialog({ symbol }),
@@ -150,7 +151,7 @@ export function usePhantom() {
 export function WalletButton({ wallet }: { wallet: WalletState }) {
   const { address, dialog, connecting, missing, error } = wallet;
   return <>
-    <button type="button" className={buttonClass.primary + " connect-wallet"} onClick={wallet.open} aria-haspopup="dialog">
+    <button type="button" className={buttonClass.primary + " connect-wallet"} onClick={() => wallet.open()} aria-haspopup="dialog">
       <Wallet size={16} aria-hidden />{address ? shortAddress(address) : "Connect wallet"}
     </button>
     <Dialog.Root open={!!dialog} onOpenChange={open => { if (!open) wallet.close(); }}>
@@ -159,10 +160,10 @@ export function WalletButton({ wallet }: { wallet: WalletState }) {
         <Dialog.Popup className="wallet-popup">
           <Dialog.Close aria-label="Close" className="absolute top-3 right-3 grid size-10 cursor-pointer place-items-center"><X size={18}/></Dialog.Close>
           <Dialog.Title className="text-2xl font-semibold tracking-tight text-ink">
-            {address ? "Phantom wallet" : dialog?.symbol ? "Plan for " + dialog.symbol : "Connect a wallet"}
+            {address ? "Phantom wallet" : dialog?.symbol ? "Plan for " + dialog.symbol : dialog?.deposit ? "Connect to deposit" : "Connect a wallet"}
           </Dialog.Title>
           <Dialog.Description className="text-sm text-ink-soft">
-            {address ? "Disconnecting leaves any saved plan in place." : "Ranger reads your public Solana balances and checks Meteora pools for supported holdings. Connecting can’t move funds or sign transactions."}
+            {address ? "Disconnecting leaves any saved plan in place." : dialog?.deposit ? `Connect Phantom to deposit into ${dialog.deposit}. Connecting shares only your public address; the deposit itself waits for your approval.` : "Ranger reads your public Solana balances and checks Meteora pools for supported holdings. Connecting can’t move funds or sign transactions."}
           </Dialog.Description>
           {address ? <>
             <p className="rounded-lg bg-wash p-3 font-mono text-sm break-all">{address}</p>

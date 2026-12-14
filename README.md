@@ -53,8 +53,8 @@ npm run dev            # or: npm run build && npm start
 
 | Tab | What it shows |
 | --- | --- |
+| **Pools** | Where the app opens. The 11 tracked pools with the agent's own range and signal for each. Crypto pools have a **Deposit** button; your deposits are listed above the table. |
 | **Explore** | Search CoinGecko's directory of Solana assets (or connect Phantom to see your holdings), see the Meteora pools for each, and start a plan with a quantity, goal and stop loss. **Try a simulation** runs a plan without a wallet. |
-| **Pools** | The agent's check across the 11 tracked pools: in range, exit signals and the evidence behind each. Open a crypto pool to **Deposit**. |
 | **Activity** | Every past decision with its reason and source data. |
 | **Backtests** | Ranger vs Hold vs a static range on real history, plus the AI strategist's trials, including the rejected ones. |
 
@@ -72,9 +72,9 @@ npm run strategist:run -- --mode=live  # live LLM research
 ## Deposit and let Ranger manage it
 
 1. Open a pool in **Pools**, or an asset such as Solana in **Explore**, and choose **Deposit**. Phantom connects first if it isn't already. Ranger takes deposits into classic Meteora DLMM pools that pair two crypto majors (SOL, cbBTC, WBTC, WETH, USDC, USDT, JUP). Stock pools and DLMM Pro pools stay research only for now.
-2. Choose the token and amount, then **Review deposit**. The agent reads live CoinGecko and Meteora data and either proposes a range or explains why it is holding. The preview shows the range, the swap cost, the number of transactions and the position rent. Rent is refundable when the position closes.
+2. Choose the token and amount, then **Review deposit**. The agent reads live CoinGecko and Meteora data and either proposes a range or explains why it is holding. The preview shows the deposit's value, the price range it earns fees in, the position rent and the number of transactions, with the agent's full reasoning one click away. Rent is refundable when the position closes, and a SOL deposit shrinks to leave room for it.
 3. **Approve in Phantom** builds the sequence fresh and asks Phantom to sign it once: a Jupiter swap to the right mix, the Meteora position (new position accounts are generated in your browser and discarded after signing), and an SPL Memo receipt. Ranger sends them in order and stops at the first failure.
-4. **Managed by Ranger** lists each position with its value, range and status. While the page is open the agent re-checks every five minutes. When the price leaves the range or a danger signal fires, it proposes a recenter or exit with its reason, under the owner policy's cooldown and swap-cost limits. Nothing moves until you approve. **Withdraw** returns all liquidity, fees and rent to your wallet.
+4. **Your deposits** lists each position with its value, range and status. While the page is open the agent re-checks every five minutes. When the price leaves the range or a danger signal fires, it proposes a recenter or exit with its reason, under the owner policy's cooldown and swap-cost limits. Nothing moves until you approve. **Withdraw** returns all liquidity, fees and rent to your wallet.
 
 Ranger never holds a key. The server only builds unsigned transactions and relays the ones your wallet signed, and only when the connected wallet pays for them. There is no deposit cap. Liquidity can be worth less than simply holding, and moves wait for you while the page is closed. [Managed deposits](src/server/managed.ts) · [Panel and dialog](src/components/managed.tsx)
 

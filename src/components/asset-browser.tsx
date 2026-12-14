@@ -60,7 +60,7 @@ function PoolEvidence({ result, retry, deposit }: { result?: Screen; retry: () =
       <span>{row.lpFeeRate == null ? "LP fee unknown" : Number((100 * row.lpFeeRate).toFixed(4)) + "% LP fee"}</span>
       <span>{row.tier === "avoid" && <strong className="text-coral">Avoid · </strong>}{row.risks?.map(f => flags[f]).filter(Boolean).slice(0, 2).join(" · ") || row.reason}</span>
       {deposit && (row.manageable
-        ? <button className={buttonClass.secondary} onClick={() => deposit({ address: row.poolAddress, name: row.poolName, ...row.manageable! })}>Deposit</button>
+        ? <button className={buttonClass.primary} onClick={() => deposit({ address: row.poolAddress, name: row.poolName, ...row.manageable! })}>Deposit</button>
         : <span className="text-muted">Research only</span>)}
     </div>)}
   </>;

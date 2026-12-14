@@ -41,12 +41,14 @@ export interface ManagedStatus {
   // A hold or a skipped move explains itself here; a move to approve carries transactions.
   note: string | null;
   move: ManagedMove | null;
+  // Present when Ranger's agent wallet holds the deposit and signs its own moves.
+  agent?: { wallet: string; status: string; checkedAt: number | null; activity: { ts: number; text: string; signature?: string; failed?: boolean }[] };
 }
 
 const UNMANAGEABLE = "Ranger manages deposits in classic Meteora DLMM pools that pair two crypto majors (SOL, cbBTC, WBTC, WETH, USDC, USDT, JUP).";
 
 /** A tracked pool keeps its descriptor; any other classic DLMM pool of two majors is described from its on-chain account. */
-async function managedPool(address: unknown): Promise<PoolDescriptor> {
+export async function managedPool(address: unknown): Promise<PoolDescriptor> {
   const key = publicKey(address, "Pool");
   const tracked = getPoolByAddress(key.toBase58());
   if (tracked) {
@@ -83,19 +85,19 @@ function signerKeys(value: unknown): PublicKey[] {
   return value.map((key) => publicKey(key, "Position signer"));
 }
 
-function uncapped(policy: PolicyConfig, pool: PoolDescriptor): PolicyConfig {
+export function uncapped(policy: PolicyConfig, pool: PoolDescriptor): PolicyConfig {
   const { strategyProfiles: _profiles, ...effective } = resolveEffectivePolicy(policy, pool.address);
   void _profiles;
   // Depositing into a pool is the owner's choice to allow it.
   return { ...effective, maxCapitalPerPoolUsd: UNCAPPED, allowedPoolAddresses: [...effective.allowedPoolAddresses, pool.address] };
 }
 
-async function readMarket(pool: PoolDescriptor, policy: PolicyConfig) {
+export async function readMarket(pool: PoolDescriptor, policy: PolicyConfig) {
   const ts = Math.floor(Date.now() / 3_600_000) * 3600;
   return createLiveMarketReader(ts, policy)(pool, "live");
 }
 
-async function propose(input: {
+export async function propose(input: {
   pool: PoolDescriptor; owner: PublicKey; signers: PublicKey[]; before: AgentState; policy: PolicyConfig;
   frame: Awaited<ReturnType<typeof readMarket>>["frame"]; managed: PublicKey[]; withdrawable?: { x: bigint; y: bigint };
 }) {
@@ -126,7 +128,8 @@ async function propose(input: {
   return { step, move: { kind: action.kind, reason: receipt.reason, transactions: proposal.transactions, rentSol, plan }, note: null };
 }
 
-export async function prepareDeposit(body: Record<string, unknown>) {
+/** Plans a deposit; `extraSol` is what the paying wallet keeps beyond rent (fees, or an agent wallet's gas). */
+export async function prepareDeposit(body: Record<string, unknown>, extraSol = FEE_BUFFER_SOL) {
   const owner = publicKey(body.owner, "Owner");
   const pool = await managedPool(body.poolAddress);
   const amount = Number(body.amount);
@@ -146,7 +149,7 @@ export async function prepareDeposit(body: Record<string, unknown>) {
   let { move, note } = await plan(amount);
   if (!move) return { poolAddress: pool.address, move, note: note ?? "Ranger is holding: no entry right now." };
   const balanceSol = lamports / LAMPORTS_PER_SOL;
-  const reserveSol = move.rentSol + FEE_BUFFER_SOL;
+  const reserveSol = move.rentSol + extraSol;
   const isSol = body.mint === SOL_MINT;
   let deposit = amount;
   // Rent follows the range, not the amount, so a SOL deposit that runs into it shrinks to fit (Max lands here).
@@ -236,6 +239,18 @@ export async function sendSigned(body: Record<string, unknown>) {
     return tx;
   });
   const connection = createSolanaConnection();
+  const { signatures, failure } = await sendInOrder(connection, transactions);
+  const recorded = runtimeStore.readManaged(owner.toBase58())[pool.address] ?? [];
+  // Only a sequence that reached the chain may change what Ranger manages.
+  if (!signatures.length) return { signatures, failure, positions: recorded };
+  const { data } = await fetchDlmmOwnerPositions(pool.address, owner, connection);
+  const live = data.map(({ publicKey }) => publicKey.toBase58()).filter((key) => recorded.includes(key) || candidates.includes(key));
+  await runtimeStore.setManaged(owner.toBase58(), pool.address, live);
+  return { signatures, failure, positions: live };
+}
+
+/** Sends signed transactions one at a time, each confirmed before the next, and stops at the first failure. */
+export async function sendInOrder(connection: ReturnType<typeof createSolanaConnection>, transactions: VersionedTransaction[]) {
   const signatures: string[] = [];
   let failure: string | null = null;
   // Each transaction can depend on the previous one: Meteora extends a wide position chunk by chunk.
@@ -260,11 +275,5 @@ export async function sendSigned(body: Record<string, unknown>) {
       break;
     }
   }
-  const recorded = runtimeStore.readManaged(owner.toBase58())[pool.address] ?? [];
-  // Only a sequence that reached the chain may change what Ranger manages.
-  if (!signatures.length) return { signatures, failure, positions: recorded };
-  const { data } = await fetchDlmmOwnerPositions(pool.address, owner, connection);
-  const live = data.map(({ publicKey }) => publicKey.toBase58()).filter((key) => recorded.includes(key) || candidates.includes(key));
-  await runtimeStore.setManaged(owner.toBase58(), pool.address, live);
-  return { signatures, failure, positions: live };
+  return { signatures, failure };
 }

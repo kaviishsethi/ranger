@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import { manageablePool } from "@/lib/crypto-majors";
 import { ListChecks, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { integer, isoDay, pct, prettyReason, tone, usd } from "@/lib/format";
@@ -40,11 +41,16 @@ export function ScorecardView({ scorecard, strategist, pool, onPoolChange, onIns
   onStrategistUpdated: () => Promise<void>;
 }) {
   const { pools, weekendGapReport: weekend, mistakesAudit: audit, startCapitalUsd } = scorecard;
-  const sum = (pick: (p: ScorecardPool) => number) => pools.reduce((total, p) => total + pick(p), 0);
+  // Lead with the pools a visitor can deposit into; the all-pools total stays one line below.
+  const depositable = pools.filter((p) => manageablePool(p.pool));
+  const lead = depositable.length ? depositable : pools;
+  const sumOf = (set: ScorecardPool[], pick: (p: ScorecardPool) => number) => set.reduce((total, p) => total + pick(p), 0);
+  const sum = (pick: (p: ScorecardPool) => number) => sumOf(lead, pick);
   const agent = sum((p) => p.agentPnlUsd);
   const hold = sum((p) => p.holdPnlUsd);
   const staticRange = sum((p) => p.staticRangePnlUsd);
-  const startTotal = startCapitalUsd * pools.length;
+  const startTotal = startCapitalUsd * lead.length;
+  const scope = depositable.length ? `${lead.length} pools you can deposit into` : `${pools.length} pools`;
   // Windows differ by pool (crypto, stock and DLMM Pro histories have different depths), so the span is read, not assumed.
   const longestDays = Math.round(Math.max(...pools.map((p) => p.toTs - p.fromTs)) / 86_400);
 
@@ -64,15 +70,15 @@ export function ScorecardView({ scorecard, strategist, pool, onPoolChange, onIns
           </nav>
         </div>
 
-        <section aria-label="Totals across all pools" className="surface p-1.5">
+        <section aria-label={`Totals across ${scope}`} className="surface p-1.5">
           <div className="grid grid-cols-2 lg:grid-cols-[1.12fr_1fr_1fr_1.2fr]">
             <HeroCell
               lead
               label="Agent net return"
               className="col-span-2 border-b border-line lg:col-span-1 lg:border-r lg:border-b-0"
               note={`Snapshot ${scorecard.snapshot.generatedAt.slice(0, 10)}`}
-              scope={`on ${usd(startTotal, { whole: true })}`}
-              sub={`On ${usd(startTotal, { whole: true })} across ${pools.length} pools`}
+              scope={`on ${usd(startTotal, { whole: true })}${depositable.length ? ` in ${lead.length} depositable pools` : ""}`}
+              sub={`On ${usd(startTotal, { whole: true })} across ${scope}`}
             >
               <Money value={agent} />
             </HeroCell>
@@ -94,11 +100,15 @@ export function ScorecardView({ scorecard, strategist, pool, onPoolChange, onIns
             </HeroCell>
           </div>
         </section>
+        {depositable.length > 0 && depositable.length < pools.length && <p className="m-0 text-[14px] text-ink-soft">
+          All {pools.length} pools, including tokenized stocks and risk tests:
+          agent <Money value={sumOf(pools, (p) => p.agentPnlUsd)} /> against <Money value={sumOf(pools, (p) => p.holdPnlUsd)} /> for a 50/50 hold.
+        </p>}
       </div>
 
       <EquitySection scorecard={scorecard} pool={pool} onPoolChange={onPoolChange} />
-      <StrategistSection strategist={strategist} onUpdated={onStrategistUpdated} />
       <PoolsTable scorecard={scorecard} />
+      <StrategistSection strategist={strategist} onUpdated={onStrategistUpdated} />
       <AuditSection weekend={weekend} audit={audit} onInspect={onInspect} />
 
       <section aria-labelledby="method">
@@ -165,9 +175,8 @@ function EquitySection({ scorecard, pool: address, onPoolChange }: {
   pool: string | null;
   onPoolChange: (pool: string | null) => void;
 }) {
-  const equities = scorecard.pools.filter((p) => p.pool.category === "tokenized_stock");
   const pool = scorecard.pools.find((p) => p.pool.address === address)
-    ?? equities.sort((a, b) => b.candles - a.candles)[0] ?? scorecard.pools[0];
+    ?? scorecard.pools.find((p) => manageablePool(p.pool)) ?? scorecard.pools[0];
   return (
     <section aria-labelledby="equity">
       <H2 id="equity" sub={<span className="max-sm:hidden">Each strategy starts with half its capital in each token.</span>}>

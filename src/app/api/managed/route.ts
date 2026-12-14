@@ -1,13 +1,20 @@
 import { apiResponse, readRequestObject, sameOrigin } from "@/server/api";
-import { checkManaged, prepareDeposit, prepareWithdraw, sendSigned } from "@/server/managed";
+import { agentStatuses, agentWalletsEnabled, fundAgent, prepareAgentDeposit, withdrawAgent } from "@/server/agent-wallet";
+import { checkManaged, prepareDeposit, prepareWithdraw, publicKey, sendSigned } from "@/server/managed";
 import { RuntimeInputError } from "@/server/runtime-store";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
-const actions = { deposit: prepareDeposit, check: checkManaged, withdraw: prepareWithdraw, send: sendSigned };
+const actions = {
+  deposit: prepareDeposit, withdraw: prepareWithdraw, send: sendSigned,
+  check: async (body: Record<string, unknown>) =>
+    [...await checkManaged(body), ...await agentStatuses(publicKey(body.owner, "Owner").toBase58())],
+  capabilities: async () => ({ agentWallets: agentWalletsEnabled() }),
+  "agent-deposit": prepareAgentDeposit, "agent-fund": fundAgent, "agent-withdraw": withdrawAgent,
+};
 
-// Phantom signs every transaction, so the wallet itself authorizes each move.
+// Phantom authorizes every deposit and withdrawal: signed transactions, or a signed message for agent withdrawals.
 export const POST = (request: Request) => apiResponse(async () => {
   if (!sameOrigin(request)) throw new RuntimeInputError("Cross-origin request blocked.");
   const body = await readRequestObject(request);

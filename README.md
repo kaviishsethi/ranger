@@ -9,9 +9,9 @@
 
 Built for the AI Agents track of [Long Tail: a CoinGecko API Hackathon on Solana](https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data).
 
-[![Watch the 2:47 demo](docs/demo-poster.jpg)](https://github.com/kaviishsethi/ranger/releases/tag/demo)
+[![Watch the 2:57 video](docs/video-poster.jpg)](https://github.com/kaviishsethi/ranger/releases/tag/video)
 
-▶ **[Watch the demo (2:47)](https://github.com/kaviishsethi/ranger/releases/tag/demo)**
+▶ **[Watch the video (2:57)](https://github.com/kaviishsethi/ranger/releases/tag/video)**
 
 🌐 **Live app: [ranger-production-52ee12f1.up.railway.app](https://ranger-production-52ee12f1.up.railway.app)** on live CoinGecko data. Anyone can browse every tab and deposit from Phantom; starting asset plans, tracked-pool checks and policy changes need the owner token.
 
@@ -273,7 +273,7 @@ In **Explore**, search for a product such as AAPLx or pick one from your Phantom
 
 ## Safety and scope
 
-- `allowTokenizedStocksLive` defaults to `true` for the hackathon demo. Change it in the Policy drawer or with `PUT /api/policy`. `LIVE_TRADING_ENABLED=false` stays the default until the owner enables live signing. [xStocks product legal overview](https://docs.xstocks.fi/docs/product-legal-overview) · [Policy guard](src/engine/policy.ts)
+- `allowTokenizedStocksLive` defaults to `true` for the hackathon. Change it in the Policy drawer or with `PUT /api/policy`. `LIVE_TRADING_ENABLED=false` stays the default until the owner enables live signing. [xStocks product legal overview](https://docs.xstocks.fi/docs/product-legal-overview) · [Policy guard](src/engine/policy.ts)
 - The [exchange calendar](src/lib/market-hours.ts) covers 2025–26. The snapshot has no earnings calendar, and Ranger places no hedges.
 - Deliberately left out: pools outside Meteora, leverage, an external database and promised profits.
 

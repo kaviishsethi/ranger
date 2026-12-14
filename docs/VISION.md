@@ -12,14 +12,14 @@ Win the **AI Agents** track of
 (Superteam Earn, $27.31k pool).
 
 - **Judging lens:** *"Does it act reliably on its own, and are its answers grounded in data?"*
-- **Judged on:** usefulness, CoinGecko data at work, execution (a judge runs it from the README), Solana integration, design and a 3-minute demo.
+- **Judged on:** usefulness, CoinGecko data at work, execution (a judge runs it from the README), Solana integration, design and a 3-minute video.
 - **Track fit:** the track rule says that if the agent is the main thing you built, it enters AI Agents, even when it manages money.
 - **Dates:** submit by **Dec 15, 23:59 UTC**. Winners on **Dec 22**.
 - **Hard rules:**
   - CoinGecko data must be core and attributed wherever shown.
   - Never commit keys.
   - Fabricated results disqualify.
-  - The submission needs a public repo, a demo video of 3 minutes or less, and a README with "How CoinGecko API is used" and "How Solana is used."
+  - The submission needs a public repo, a video of 3 minutes or less, and a README with "How CoinGecko API is used" and "How Solana is used."
 
 ## 2. The problem
 
@@ -71,7 +71,7 @@ were confirmed live on Dec 10, 2026: see §9.
 
 ## 7. Decisions on open items, and when to stop and ask
 
-- **Tokenized-stock eligibility.** `allowTokenizedStocksLive` defaults to `true` for the hackathon demo. Owners can
+- **Tokenized-stock eligibility.** `allowTokenizedStocksLive` defaults to `true` for the hackathon. Owners can
   change it in the Policy drawer or with `PUT /api/policy`. Turning it off restricts stock pools to replay, simulation,
   and unsigned receipt memos. `LIVE_TRADING_ENABLED=false` is the separate default until the owner enables live
   signing and configures a Privy signer and policy. [xStocks product legal overview](https://docs.xstocks.fi/docs/product-legal-overview)

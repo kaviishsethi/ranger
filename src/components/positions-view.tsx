@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, LoaderCircle, Search, X } from "lucide-react";
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { manageablePool } from "@/lib/crypto-majors";
 import { binSpan, pct, price, tone, usd, usdCompact, utc } from "@/lib/format";
 import { ComparePoolsDialog } from "./compare-pools-dialog";
@@ -9,7 +9,8 @@ import { type DepositPool, ManagedPanel, useDeposits } from "./managed";
 import { needsAttention, rangeState } from "./position-summary";
 import type { Position } from "./types";
 import { TokenPair } from "./token-pair";
-import { ArrowAction, buttonClass, Disclosure, type Tone } from "./ui";
+import type { PoolYield } from "@/server/pool-yield";
+import { ArrowAction, buttonClass, Disclosure, fetchJson, type Tone } from "./ui";
 
 const statusMeta: Record<Position["status"], { label: string; tone: Tone; idle: string }> = {
   active: { label: "In range", tone: "sage", idle: "" },
@@ -21,6 +22,20 @@ const statusMeta: Record<Position["status"], { label: string; tone: Tone; idle: 
 };
 
 type Filter = "all" | "crypto" | "stocks" | "attention";
+
+/** Live 24h fee APR and TVL from Meteora, refreshed every five minutes while the view is open. */
+function usePoolYields() {
+  const [yields, setYields] = useState<Record<string, PoolYield>>({});
+  useEffect(() => {
+    let live = true;
+    const load = () => fetchJson<{ yields: Record<string, PoolYield> }>("/api/pools/yield")
+      .then((body) => { if (live) setYields(body.yields); }).catch(() => {});
+    void load();
+    const timer = setInterval(load, 300_000);
+    return () => { live = false; clearInterval(timer); };
+  }, []);
+  return yields;
+}
 
 const filters: { value: Filter; label: string; match: (p: Position) => boolean }[] = [
   { value: "all", label: "All pools", match: () => true },
@@ -54,6 +69,7 @@ export function PositionsView({
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const { managed, deposit } = useDeposits();
+  const yields = usePoolYields();
   const search = useRef<HTMLInputElement>(null);
   const checked = positions.some((p) => p.ts !== null);
   const attention = positions.filter(needsAttention).length;
@@ -68,7 +84,7 @@ export function PositionsView({
       <div className="pool-intro">
         <div>
           <h1 id="heading-positions" tabIndex={-1} className="font-semibold text-ink outline-none">Meteora pools</h1>
-          <p>Deposit into a crypto pool and Ranger keeps it in range. You approve every move in Phantom. The agent also tracks stock pools as research.</p>
+          <p>Deposit into a crypto pool and Ranger keeps it in range, around the clock or with your approval on each move. The agent also tracks stock pools as research.</p>
         </div>
         <div className="pool-actions">
           <ComparePoolsDialog />
@@ -101,14 +117,14 @@ export function PositionsView({
           <>
             <div className="pool-line pool-head" aria-hidden>
               <div className="pool-grid">
-                <span>Pool</span><span>Price</span><span>24h change</span><span className="volume">24h volume</span>
+                <span>Pool</span><span>Price</span><span>24h fee APR</span><span className="tvl">TVL</span>
                 <span className="range-cell">Agent’s range</span><span>Agent signal</span>
               </div>
               <span />
             </div>
             <ul className="list-none p-0">
               {shown.map((p) => (
-                <PositionRow key={p.address} position={p} open={expanded === p.address}
+                <PositionRow key={p.address} position={p} yieldOf={yields[p.address]} open={expanded === p.address}
                   onToggle={() => setExpanded(expanded === p.address ? null : p.address)}
                   managed={!!managed.statuses?.some((s) => s.poolAddress === p.address)}
                   deposit={manageablePool(p) ? deposit : undefined} {...actions} />
@@ -126,6 +142,7 @@ export function PositionsView({
         {!checked && <ArrowAction onClick={() => actions.onOpenScorecard(null)}>Explore backtests</ArrowAction>}
         <Disclosure summary="About the data">
           <p className="max-w-prose text-sm">
+            24h fee APR is Meteora’s reported 24-hour fees ÷ TVL × 365, for the whole pool. A concentrated range earns more than that while the price is inside it and nothing outside it, so treat it as a guide, not a promise.
             Prices use the second token in each pair. Change and volume cover the 24 hours through the last hourly candle.
             The marker shows the pool price at the last check. Each range has its own scale.
             The agent’s range and signal describe Ranger’s own test position in each pool, not your deposit; your deposits are listed above the table.
@@ -136,8 +153,8 @@ export function PositionsView({
   );
 }
 
-function PositionRow({ position: p, open, onToggle, managed, deposit, onOpenReceipts, onOpenScorecard }: PoolActions & {
-  position: Position; open: boolean; onToggle: () => void; managed: boolean; deposit?: (pool: DepositPool) => void;
+function PositionRow({ position: p, yieldOf, open, onToggle, managed, deposit, onOpenReceipts, onOpenScorecard }: PoolActions & {
+  position: Position; yieldOf?: PoolYield; open: boolean; onToggle: () => void; managed: boolean; deposit?: (pool: DepositPool) => void;
 }) {
   const state = rangeState(p);
   const status = state === "out" ? { label: "Out of range", tone: "amber" }
@@ -161,11 +178,11 @@ function PositionRow({ position: p, open, onToggle, managed, deposit, onOpenRece
           <span className="sr-only">Price </span>
           {p.currentPrice === null ? "—" : <>{price(p.currentPrice)} <small>{quote}</small></>}
         </span>
-        <span className={`change ${p.change24hPct === null ? "text-muted" : tone(p.change24hPct)}`}>
-          <span className="sr-only">24h change </span>{p.change24hPct === null ? "—" : pct(p.change24hPct, { signed: true })}
+        <span className={`apr ${yieldOf ? "" : "text-muted"}`}>
+          <span className="sr-only">24-hour fee APR </span>{yieldOf ? <>{pct(yieldOf.feeAprPct, { digits: 1 })}<small className="apr-unit" aria-hidden> APR</small></> : "—"}
         </span>
-        <span className="volume">
-          <span className="sr-only">24h volume </span>{p.volume24hUsd === null ? "—" : usdCompact(p.volume24hUsd)}
+        <span className="tvl">
+          <span className="sr-only">TVL </span>{yieldOf ? usdCompact(yieldOf.tvlUsd) : "—"}
         </span>
         <span className="range-cell">
           {p.lowerPrice !== null && p.upperPrice !== null && p.status === "active"
@@ -184,7 +201,9 @@ function PositionRow({ position: p, open, onToggle, managed, deposit, onOpenRece
         <div className="pool-detail" id={`detail-${p.address}`}>
           {state === "none" && <p>{statusMeta[p.status].idle}</p>}
           <dl>
-            {p.volume24hUsd !== null && <div className="detail-volume"><dt>24h volume</dt><dd>{usd(p.volume24hUsd)}</dd></div>}
+            {yieldOf && <div className="detail-tvl"><dt>TVL</dt><dd>{usd(yieldOf.tvlUsd, { whole: true })}</dd></div>}
+            {p.change24hPct !== null && <div><dt>24h price change</dt><dd className={tone(p.change24hPct)}>{pct(p.change24hPct, { signed: true })}</dd></div>}
+            {p.volume24hUsd !== null && <div><dt>24h volume</dt><dd>{usd(p.volume24hUsd, { whole: true })}</dd></div>}
             <div><dt>Data as of</dt><dd>{p.ts === null ? "Unchecked" : utc(p.ts)}</dd></div>
             {p.deployedUsd !== null && <div><dt>{p.observedOnChain ? "Agent’s on-chain capital" : "Agent’s test capital"}</dt><dd>{usd(p.deployedUsd)}</dd></div>}
             {p.usdClose !== null && quote !== "USDC" && <div><dt>USD close</dt><dd>{usd(p.usdClose)}</dd></div>}

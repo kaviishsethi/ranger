@@ -36,6 +36,19 @@ export interface RuntimeReceipt extends AgentReceipt {
   proposal?: RuntimeProposal;
 }
 
+export interface AgentActivity { ts: number; text: string; signature?: string; failed?: boolean }
+export interface AgentWalletRecord {
+  publicKey: string;
+  createdAt: number;
+  // funding: transfer sent, not yet confirmed; active: the agent manages it; withdrawing / closed: funds go back to the owner.
+  status: "funding" | "active" | "withdrawing" | "closed";
+  // Set when the agent exits to tokens, so it waits out the cooldown before reopening.
+  exitedAt?: number;
+  // When the agent last evaluated this pool.
+  checkedAt?: number;
+  activity: AgentActivity[];
+}
+
 export interface RuntimeMarket {
   ts: number;
   currentPrice: number;
@@ -238,6 +251,12 @@ export function createRuntimeStore(root = path.resolve("data/runtime")) {
   const portfolioFile = path.join(root, "portfolio.json");
   // Positions a wallet deposited through Ranger: owner -> pool -> position accounts.
   const managedFile = path.join(root, "managed.json");
+  // Agent wallets hold no secrets here: keys are derived from AGENT_MASTER_SEED on demand.
+  const agentFile = path.join(root, "agent-wallets.json");
+  function readAgents(): Record<string, Record<string, AgentWalletRecord>> {
+    const raw = readText(agentFile);
+    return raw ? JSON.parse(raw) : {};
+  }
   function readManaged(): Record<string, Record<string, string[]>> {
     const raw = readText(managedFile);
     return raw ? JSON.parse(raw) : {};
@@ -399,6 +418,16 @@ export function createRuntimeStore(root = path.resolve("data/runtime")) {
       if (patch.receipts.length) atomicWrite(stateFile, JSON.stringify({ ...state, pendingReceipts: [] }) + "\n");
     }),
     readManaged: (owner: string) => readManaged()[owner] ?? {},
+    readAgentWallets: () => readAgents(),
+    /** Read-modify-write of one agent record under the store lock; records are never deleted, so a key stays findable. */
+    updateAgentWallet: (owner: string, pool: string, update: (current: AgentWalletRecord | undefined) => AgentWalletRecord) =>
+      writeLocked(() => {
+        const all = readAgents();
+        const next = update(all[owner]?.[pool]);
+        all[owner] = { ...all[owner], [pool]: next };
+        atomicWrite(agentFile, JSON.stringify(all));
+        return next;
+      }),
     setManaged: (owner: string, pool: string, positions: string[]) => writeLocked(() => {
       const all = readManaged();
       const pools = { ...all[owner] };

@@ -12,6 +12,7 @@ interface Phantom {
   isPhantom?: boolean;
   connect(): Promise<{ publicKey: Key }>;
   signAllTransactions<T>(transactions: T[]): Promise<T[]>;
+  signMessage(message: Uint8Array, display?: "utf8"): Promise<{ signature: Uint8Array }>;
   disconnect(): Promise<void>;
   on(event: "accountChanged" | "disconnect", handler: AccountListener): void;
   removeListener(event: "accountChanged" | "disconnect", handler: AccountListener): void;
@@ -27,6 +28,13 @@ export async function signAllWithPhantom<T>(transactions: T[]): Promise<T[]> {
   const phantom = provider();
   if (!phantom) throw new Error("Phantom wasn’t detected.");
   return phantom.signAllTransactions(transactions);
+}
+
+/** Phantom shows the text and returns the wallet's ed25519 signature over its UTF-8 bytes. */
+export async function signMessageWithPhantom(text: string): Promise<Uint8Array> {
+  const phantom = provider();
+  if (!phantom) throw new Error("Phantom wasn’t detected.");
+  return (await phantom.signMessage(new TextEncoder().encode(text), "utf8")).signature;
 }
 
 export function shortAddress(address: string) {

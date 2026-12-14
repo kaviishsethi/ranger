@@ -9,9 +9,9 @@
 
 Built for the AI Agents track of [Long Tail: a CoinGecko API Hackathon on Solana](https://superteam.fun/earn/listing/long-tail-ai-agents-with-coingecko-data).
 
-[![Watch the 2:47 demo](docs/demo-poster.jpg)](https://github.com/kaviishsethi/ranger/releases/tag/demo)
+[![Watch the 2:57 demo](docs/demo-poster.jpg)](https://github.com/kaviishsethi/ranger/releases/tag/demo)
 
-▶ **[Watch the demo (2:47)](https://github.com/kaviishsethi/ranger/releases/tag/demo)**
+▶ **[Watch the demo (2:57)](https://github.com/kaviishsethi/ranger/releases/tag/demo)**
 
 🌐 **Live app: [ranger-production-52ee12f1.up.railway.app](https://ranger-production-52ee12f1.up.railway.app)** on live CoinGecko data. Anyone can browse every tab and deposit from Phantom; starting asset plans, tracked-pool checks and policy changes need the owner token.
 

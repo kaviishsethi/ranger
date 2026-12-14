@@ -1,5 +1,6 @@
 import { cbBtc, solUsd, TRACKED_POOLS } from "./pools";
 import type { AssetDirectory, ListedAsset } from "./portfolio";
+import type { PoolDescriptor } from "./types";
 
 // CoinGecko Solana platform IDs. Keep each bridge/issuer separate, even
 // when multiple tokens represent the same underlying asset.
@@ -28,4 +29,9 @@ export function withCryptoMajors(directory: AssetDirectory): AssetDirectory {
 /** Ranger manages deposits in classic Meteora DLMM pools that pair two of these majors. */
 export function manageablePair(tokenX: string, tokenY: string): boolean {
   return tokenX !== tokenY && !!cryptoMajor(tokenX) && !!cryptoMajor(tokenY);
+}
+
+/** A tracked pool Ranger can take deposits into. */
+export function manageablePool(pool: Pick<PoolDescriptor, "dex" | "category" | "tokenX" | "tokenY">): boolean {
+  return pool.dex === "meteora-dlmm" && pool.category !== "dead" && manageablePair(pool.tokenX.address, pool.tokenY.address);
 }

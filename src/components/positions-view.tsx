@@ -2,8 +2,10 @@
 
 import { ChevronDown, LoaderCircle, Search, X } from "lucide-react";
 import { type RefObject, useRef, useState } from "react";
+import { manageablePool } from "@/lib/crypto-majors";
 import { binSpan, pct, price, tone, usd, usdCompact, utc } from "@/lib/format";
 import { ComparePoolsDialog } from "./compare-pools-dialog";
+import { type DepositPool, ManagedPanel, useDeposits } from "./managed";
 import { needsAttention, rangeState } from "./position-summary";
 import type { Position } from "./types";
 import { TokenPair } from "./token-pair";
@@ -51,6 +53,7 @@ export function PositionsView({
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const { managed, deposit } = useDeposits();
   const search = useRef<HTMLInputElement>(null);
   const checked = positions.some((p) => p.ts !== null);
   const attention = positions.filter(needsAttention).length;
@@ -65,7 +68,7 @@ export function PositionsView({
       <div className="pool-intro">
         <div>
           <h1 id="heading-positions" tabIndex={-1} className="font-semibold text-ink outline-none">Meteora pools</h1>
-          <p>Check the tracked pools independently of your portfolio. Ranger suggests when to enter, rebalance or exit.</p>
+          <p>Ranger checks each pool and suggests when to enter, rebalance or exit. Open a crypto pool to deposit: Ranger keeps it in range and you approve each move in Phantom.</p>
         </div>
         <div className="pool-actions">
           <ComparePoolsDialog />
@@ -75,6 +78,7 @@ export function PositionsView({
           </button>
         </div>
       </div>
+      <ManagedPanel managed={managed} />
       <section aria-label="Tracked pools" data-empty={!checked || undefined}>
         <div className="pool-toolbar">
           <div role="group" aria-label="Filter pools" className="pool-filters">
@@ -103,7 +107,8 @@ export function PositionsView({
               {shown.map((p) => (
                 <PositionRow key={p.address} position={p} open={expanded === p.address}
                   onToggle={() => setExpanded(expanded === p.address ? null : p.address)}
-                  {...actions} />
+                  managed={!!managed.statuses?.some((s) => s.poolAddress === p.address)}
+                  deposit={manageablePool(p) ? deposit : undefined} {...actions} />
               ))}
             </ul>
           </>
@@ -128,8 +133,8 @@ export function PositionsView({
   );
 }
 
-function PositionRow({ position: p, open, onToggle, onOpenReceipts, onOpenScorecard }: PoolActions & {
-  position: Position; open: boolean; onToggle: () => void;
+function PositionRow({ position: p, open, onToggle, managed, deposit, onOpenReceipts, onOpenScorecard }: PoolActions & {
+  position: Position; open: boolean; onToggle: () => void; managed: boolean; deposit?: (pool: DepositPool) => void;
 }) {
   const state = rangeState(p);
   const status = state === "out" ? { label: "Out of range", tone: "amber" }
@@ -186,7 +191,10 @@ function PositionRow({ position: p, open, onToggle, onOpenReceipts, onOpenScorec
           </dl>
           {p.strategyProfile && <p>Verified profile · {p.strategyProfile.title}</p>}
           {p.complianceMode === "paused" && <p className="text-amber">Stock transactions are disabled in Pool settings.</p>}
-          <div className="flex flex-wrap gap-x-6">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            {deposit && (managed ? <span className="text-sm text-muted">Your deposit here is managed above.</span>
+              : <button type="button" className={buttonClass.primary}
+                onClick={() => deposit({ address: p.address, name: p.name, tokenX: p.tokenX.address, tokenY: p.tokenY.address })}>Deposit</button>)}
             {p.ts !== null && <ArrowAction onClick={() => onOpenReceipts(p.address)} label={`Activity for ${p.name}`}>View activity</ArrowAction>}
             <ArrowAction onClick={() => onOpenScorecard(p.address)} label={`Backtest for ${p.name}`}>View backtest</ArrowAction>
           </div>

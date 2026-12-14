@@ -3,9 +3,8 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Keypair, VersionedTransaction } from "@solana/web3.js";
 import { X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { cryptoMajor } from "@/lib/crypto-majors";
-import type { PortfolioCandidate } from "@/lib/portfolio";
 import { usdCompact } from "@/lib/format";
 import type { ManagedMove, ManagedStatus } from "@/server/managed";
 import { buttonClass, fetchJson } from "./ui";
@@ -14,6 +13,8 @@ import { signAllWithPhantom, type WalletState } from "./wallet";
 type Prepared = { move: ManagedMove | null; note?: string | null };
 type Sent = { signatures: string[]; failure: string | null; positions: string[] };
 export type Outcome = { tone: "ok" | "error"; text: string; signature?: string };
+/** A pool Ranger can take deposits into, with its two token mints. */
+export type DepositPool = { address: string; name: string; tokenX: string; tokenY: string };
 
 // Solana RPC fees plus a margin; the server checks the real requirement, including position rent.
 const SOL_KEEP = 0.05;
@@ -140,12 +141,36 @@ export function ManagedPanel({ managed }: { managed: Managed }) {
   </section>;
 }
 
-export function DepositDialog({ pool: row, wallet, managed, onClose }: {
-  pool: PortfolioCandidate; wallet: WalletState; managed: Managed; onClose: () => void;
+const Deposits = createContext<{ managed: Managed; deposit: (pool: DepositPool) => void } | null>(null);
+
+/** One deposit flow for every view: Deposit asks Phantom to connect first when needed, then opens the dialog. */
+export function DepositProvider({ wallet, children }: { wallet: WalletState; children: ReactNode }) {
+  const managed = useManaged(wallet.address);
+  const [pool, setPool] = useState<DepositPool | null>(null);
+  // Closing the connect dialog without connecting cancels the pending deposit.
+  if (pool && !wallet.address && !wallet.dialog) setPool(null);
+  const deposit = (next: DepositPool) => {
+    setPool(next);
+    if (!wallet.address) wallet.open();
+  };
+  return <Deposits value={{ managed, deposit }}>
+    {children}
+    {pool && wallet.address && <DepositDialog key={pool.address} pool={pool} wallet={wallet} managed={managed} onClose={() => setPool(null)} />}
+  </Deposits>;
+}
+
+export function useDeposits() {
+  const value = useContext(Deposits);
+  if (!value) throw new Error("useDeposits needs a DepositProvider.");
+  return value;
+}
+
+function DepositDialog({ pool: target, wallet, managed, onClose }: {
+  pool: DepositPool; wallet: WalletState; managed: Managed; onClose: () => void;
 }) {
-  const poolAddress = row.poolAddress;
+  const poolAddress = target.address;
   const major = (mint: string) => ({ address: mint, symbol: cryptoMajor(mint)?.symbol ?? mint.slice(0, 4) });
-  const pool = { name: row.poolName, tokenX: major(row.manageable!.tokenX), tokenY: major(row.manageable!.tokenY) };
+  const pool = { name: target.name, tokenX: major(target.tokenX), tokenY: major(target.tokenY) };
   const balance = (mint: string) => wallet.balances?.[mint] ?? 0;
   const [token, setToken] = useState<"x" | "y">(balance(pool.tokenX.address) > 0 || !balance(pool.tokenY.address) ? "x" : "y");
   const [amount, setAmount] = useState("");

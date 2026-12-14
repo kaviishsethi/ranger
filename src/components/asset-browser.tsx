@@ -6,7 +6,7 @@ import { solUsd } from "@/lib/pools";
 import saved from "../../data/assets/solana.json";
 import { usdCompact } from "@/lib/format";
 import { AssetIcon, units } from "./portfolio-setup";
-import { DepositDialog, ManagedPanel, useManaged } from "./managed";
+import { type DepositPool, ManagedPanel, useDeposits } from "./managed";
 import { buttonClass, fetchJson } from "./ui";
 import { shortAddress, type WalletState } from "./wallet";
 
@@ -45,7 +45,7 @@ const flags: Record<string, string> = {
   stock_spread_unmeasured: "Stock spread unknown",
 };
 
-type Deposit = ((row: PortfolioCandidate) => void) | undefined;
+type Deposit = ((pool: DepositPool) => void) | undefined;
 
 function PoolEvidence({ result, retry, deposit }: { result?: Screen; retry: () => void; deposit: Deposit }) {
   if (result === "error") return <p role="alert">The pool check failed. <button className={buttonClass.link} onClick={retry}>Retry</button></p>;
@@ -60,7 +60,7 @@ function PoolEvidence({ result, retry, deposit }: { result?: Screen; retry: () =
       <span>{row.lpFeeRate == null ? "LP fee unknown" : Number((100 * row.lpFeeRate).toFixed(4)) + "% LP fee"}</span>
       <span>{row.tier === "avoid" && <strong className="text-coral">Avoid · </strong>}{row.risks?.map(f => flags[f]).filter(Boolean).slice(0, 2).join(" · ") || row.reason}</span>
       {deposit && (row.manageable
-        ? <button className={buttonClass.secondary} onClick={() => deposit(row)}>Deposit</button>
+        ? <button className={buttonClass.secondary} onClick={() => deposit({ address: row.poolAddress, name: row.poolName, ...row.manageable! })}>Deposit</button>
         : <span className="text-muted">Research only</span>)}
     </div>)}
   </>;
@@ -146,9 +146,8 @@ export function AssetBrowser({ wallet, data }: { wallet: WalletState; data: Port
   const [reload, setReload] = useState(0);
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(10);
-  const managed = useManaged(wallet.address);
-  const [depositPool, setDepositPool] = useState<PortfolioCandidate | null>(null);
-  const deposit: Deposit = wallet.address && data.livePrices ? setDepositPool : undefined;
+  const deposits = useDeposits();
+  const deposit: Deposit = data.livePrices ? deposits.deposit : undefined;
   useEffect(() => {
     if (!data.livePrices) return;
     const controller = new AbortController();
@@ -162,8 +161,7 @@ export function AssetBrowser({ wallet, data }: { wallet: WalletState; data: Port
     (a.mint === solUsd.tokenX.address && search === "wsol") ||
     (a.symbol + " " + a.name).toLowerCase().includes(search));
   return <>
-    {depositPool && wallet.address && <DepositDialog pool={depositPool} wallet={wallet} managed={managed} onClose={() => setDepositPool(null)} />}
-    <ManagedPanel managed={managed} />
+    <ManagedPanel managed={deposits.managed} />
     {wallet.address && <section>
       <div className="market-title"><h2>Your assets</h2><button className={buttonClass.link + " text-sm"} onClick={wallet.refresh}>Refresh balances</button></div>
       {wallet.inventory ? <Holdings key={wallet.address} wallet={wallet} data={data} deposit={deposit} /> :

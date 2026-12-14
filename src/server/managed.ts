@@ -4,7 +4,7 @@ import { LAMPORTS_PER_SOL, PublicKey, VersionedTransaction } from "@solana/web3.
 import { createAgentState, evaluatePositionStep, type AgentState } from "../engine/agent";
 import { positionValueUsd } from "../engine/lp-math";
 import { resolveEffectivePolicy } from "../engine/policy";
-import { cryptoMajor, manageablePair } from "../lib/crypto-majors";
+import { cryptoMajor, manageablePair, manageablePool } from "../lib/crypto-majors";
 import { getPoolByAddress } from "../lib/pools";
 import type { PolicyConfig, PoolDescriptor } from "../lib/types";
 import { encodeReceiptMemo } from "../solana/memo";
@@ -48,9 +48,7 @@ async function managedPool(address: unknown): Promise<PoolDescriptor> {
   const key = publicKey(address, "Pool");
   const tracked = getPoolByAddress(key.toBase58());
   if (tracked) {
-    if (tracked.dex !== "meteora-dlmm" || tracked.category === "dead" || !manageablePair(tracked.tokenX.address, tracked.tokenY.address)) {
-      throw new RuntimeInputError(UNMANAGEABLE);
-    }
+    if (!manageablePool(tracked)) throw new RuntimeInputError(UNMANAGEABLE);
     return tracked;
   }
   let mints: [string, string];

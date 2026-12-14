@@ -11,6 +11,7 @@ import { PolicyDrawer } from "./policy-drawer";
 import type { StockHistory } from "@/server/stock-history";
 import { usePhantom, WalletButton } from "./wallet";
 import { PortfolioView } from "./portfolio-view";
+import { DepositProvider } from "./managed";
 import { PositionsView } from "./positions-view";
 import { ReceiptsView } from "./receipts-view";
 import { ScorecardView } from "./scorecard-view";
@@ -359,6 +360,7 @@ export function DashboardShell(props: {
     : { failed: `${done} · dashboard refresh failed`, stale: `Figures below predate ${after}.` };
 
   return (
+    <DepositProvider wallet={wallet}>
     <Tabs.Root
       value={view}
       onValueChange={(value) => {
@@ -534,6 +536,7 @@ export function DashboardShell(props: {
         }}
       />
     </Tabs.Root>
+    </DepositProvider>
   );
 }
 

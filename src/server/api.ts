@@ -22,6 +22,12 @@ export async function readRequestObject(request: Request, emptyAllowed = false) 
   return body;
 }
 
+/** Logs a server error for Railway, with RPC keys in URLs redacted. */
+export function logError(scope: string, error: unknown) {
+  const text = error instanceof Error ? error.stack ?? error.message : String(error);
+  console.error(`[${scope}]`, text.replace(/api-key=[^&\s"']+/g, "api-key=***"));
+}
+
 export async function apiResponse(work: () => unknown, fallback = "The request failed.", fallbackStatus = 500) {
   try {
     return Response.json(await work(), { headers: { "cache-control": "no-store" } });
@@ -30,6 +36,7 @@ export async function apiResponse(work: () => unknown, fallback = "The request f
       const status = error instanceof RuntimeConflictError ? 409 : error instanceof LiveExecutionError ? 403 : 400;
       return Response.json({ error: error.message }, { status });
     }
+    logError("api", error);
     return Response.json({ error: fallback }, { status: fallbackStatus });
   }
 }

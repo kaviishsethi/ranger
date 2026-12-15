@@ -13,6 +13,7 @@ import { withdrawMessage } from "../lib/agent-message";
 import { buildUnsignedDlmmCloseTx, fetchDlmmOwnerPositions } from "../solana/meteora-dlmm";
 import { createSolanaConnection } from "../solana/rpc";
 import { markOnchainPosition } from "./agent-runner";
+import { logError } from "./api";
 import {
   managedPool, prepareDeposit, propose, publicKey, readMarket, sendInOrder, uncapped, type ManagedStatus,
 } from "./managed";
@@ -208,7 +209,10 @@ async function run(owner: string, poolAddress: string) {
     } catch (error) {
       const text = error instanceof Error ? error.message.split("\n")[0].slice(0, 200) : "The agent check failed.";
       // Repeated transient failures (an RPC or Jupiter hiccup) log once, not every five minutes.
-      if (current.activity[0]?.text !== text) await record(owner, poolAddress, {}, { text, failed: true });
+      if (current.activity[0]?.text !== text) {
+        logError(`agent ${owner} ${poolAddress}`, error);
+        await record(owner, poolAddress, {}, { text, failed: true });
+      }
     }
   });
 }
@@ -220,7 +224,7 @@ export function startAgentLoop() {
   flag.rangerAgentLoop = true;
   const tick = async () => {
     for (const [owner, pools] of Object.entries(runtimeStore.readAgentWallets())) {
-      for (const pool of Object.keys(pools)) await run(owner, pool).catch(() => {});
+      for (const pool of Object.keys(pools)) await run(owner, pool).catch(error => logError(`agent ${owner} ${pool}`, error));
     }
   };
   setTimeout(() => void tick(), 30_000);

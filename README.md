@@ -69,6 +69,14 @@ npm run strategist:run -- --mode=live  # live LLM research
 
 `--mode=propose` needs `SOLANA_OWNER_PUBKEY`. Live research needs `OPENCODE_GO_API_KEY`, `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. `npm run strategist:run -- --mode=offline` runs the strategist without a model.
 
+**Hosting.** The live app is a single Railway service that builds and starts with `npm run build` and `npm start` on every push to `main`. Railway holds no database, only a volume mounted at `data/runtime`, where deposits, agent wallets and receipts are stored. Keep it to one replica: the 24/7 agent loop runs inside the server process. Production sets these variables:
+- `COINGECKO_API_KEY` and `HELIUS_API_KEY` for live data.
+- `AGENT_MASTER_SEED` for agent wallets. Generate it with `openssl rand -base64 32`, back it up, and never reuse it elsewhere.
+- `STRATEGIST_OWNER_TOKEN` to protect owner actions.
+- `OPENCODE_GO_API_KEY` for the AI strategist.
+
+Railway waits for `GET /api/health` before switching a deploy live. Each client is limited to 120 API requests a minute ([`src/proxy.ts`](src/proxy.ts)), pages refuse to be framed, and server errors are logged with RPC keys redacted. Tracked pools refresh only when the owner runs **Check 11 pools**. Fee APRs refresh every five minutes.
+
 ## Deposit and let Ranger manage it
 
 1. Open a pool in **Pools**, or an asset such as Solana in **Explore**, and choose **Deposit**. Phantom connects first if it isn't already. Ranger takes deposits into classic Meteora DLMM pools that pair two crypto majors (SOL, cbBTC, WBTC, WETH, USDC, USDT, JUP). Stock pools and DLMM Pro pools stay research only for now.
@@ -268,7 +276,7 @@ In **Explore**, search for a product such as AAPLx or pick one from your Phantom
 
 **Stop loss.** The trigger is starting USD value × (1 − stop % / 100). At or below it, Ranger locks entries and proposes withdrawing managed LP to idle tokens. Recovery does not unlock it. A stop cannot guarantee an exit price: idle tokens still carry price risk, and no check runs while both the page and watcher are closed.
 
-**Owner setup for transactions.** `SOLANA_OWNER_PUBKEY` enables discovery of the wallet's DLMM positions and unsigned transaction preparation. `SOLANA_POSITION_SIGNERS` maps tracked pools to owner-controlled position signer public keys for opens. `SOLANA_MANAGED_POSITIONS` names position accounts (or DLMM Pro position NFT mints) if discovery fails. Use a dedicated wallet: unrelated transfers, fees and rewards can distort the plan's mark. `STRATEGIST_OWNER_TOKEN` protects writes. Keep this single-owner deployment private.
+**Owner setup for transactions.** `SOLANA_OWNER_PUBKEY` enables discovery of the wallet's DLMM positions and unsigned transaction preparation. `SOLANA_POSITION_SIGNERS` maps tracked pools to owner-controlled position signer public keys for opens. `SOLANA_MANAGED_POSITIONS` names position accounts (or DLMM Pro position NFT mints) if discovery fails. Use a dedicated wallet: unrelated transfers, fees and rewards can distort the plan's mark. `STRATEGIST_OWNER_TOKEN` protects writes, so anyone can browse the app but only the owner can change it.
 </details>
 
 ## Safety and scope

@@ -218,8 +218,8 @@ export function Disclosure({ summary, children, className, defaultOpen }: {
 export function CoinGeckoCredit({ extra }: { extra?: ReactNode }) {
   return (
     <p className="m-0 text-[12px] leading-[1.5] text-muted">
-      Market data from{" "}
-      <a className={buttonClass.link} href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
+      Powered by{" "}
+      <a className={buttonClass.link} href="https://www.coingecko.com/en/api?utm_source=ranger&utm_medium=referral" target="_blank" rel="noreferrer">
         CoinGecko API
       </a>
       {extra}

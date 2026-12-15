@@ -12,11 +12,14 @@ import { buildUnsignedProposal } from "./agent-proposal";
 import { isObject } from "./http";
 import { createLiveMarketReader } from "./live-market";
 import { LiveExecutionError, RuntimeInputError, runtimeStore, type ExecutionMode, type RuntimeReceipt, type RuntimeState } from "./runtime-store";
+import { logError } from "./api";
 
 export interface RunAgentOptions {
   mode?: ExecutionMode;
   poolAddresses?: string[];
   simulateTransactions?: boolean;
+  /** Record a receipt only when a pool's action differs from its last receipt. */
+  onlyChanges?: boolean;
 }
 
 export function validateExecutionMode(mode: ExecutionMode, pools: readonly PoolDescriptor[], policy: ReturnType<typeof runtimeStore.readPolicy>) {
@@ -114,6 +117,9 @@ export async function runAgentCycle(options: RunAgentOptions = {}, store = runti
   const sourceIssues: { poolAddress: string; messages: string[] }[] = [];
   let evaluated = 0;
   const readMarket = createLiveMarketReader(ts, policy);
+  const lastKind = new Map(options.onlyChanges
+    ? [...store.readReceipts()].sort((a, b) => a.ts - b.ts).map((r) => [r.poolAddress, r.action.kind] as const)
+    : []);
 
   for (let index = 0; index < pools.length; index += 3) {
     await Promise.all(pools.slice(index, index + 3).map(async (pool) => {
@@ -161,7 +167,7 @@ export async function runAgentCycle(options: RunAgentOptions = {}, store = runti
           evidence: [...evidence, ...step.signals.evidence],
         };
         evaluated++;
-        if (!step.receipt || portfolio) return;
+        if (!step.receipt || portfolio || lastKind.get(pool.address) === step.receipt.action.kind) return;
         const receipt: RuntimeReceipt = {
           ...step.receipt, evidence: [...step.receipt.evidence, ...evidence], mode,
         };
@@ -205,4 +211,17 @@ export async function runAgentCycle(options: RunAgentOptions = {}, store = runti
     startedAt: new Date(start).toISOString(), finishedAt, durationMs: Date.now() - start,
     poolCount: pools.length, evaluated, receipts, errors, sourceIssues,
   };
+}
+
+/** Re-checks the tracked pools hourly, matching CoinGecko's hourly bars, so the hosted app stays current. */
+export function startTrackedPoolLoop() {
+  const flag = globalThis as typeof globalThis & { rangerPoolLoop?: boolean };
+  if (flag.rangerPoolLoop || !process.env.COINGECKO_API_KEY?.trim()) return;
+  flag.rangerPoolLoop = true;
+  const tick = () => runAgentCycle({ onlyChanges: true }).then(
+    ({ errors }) => errors.forEach((e) => logError(`pools ${e.poolAddress}`, e.message)),
+    (error) => logError("pools", error),
+  );
+  setTimeout(() => void tick(), 60_000);
+  setInterval(() => void tick(), 3_600_000);
 }

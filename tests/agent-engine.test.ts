@@ -182,6 +182,15 @@ describe("mainnet agent API", () => {
     expect(store.readState().markets[SOL_USDC.address].evidence).toContainEqual(expect.objectContaining({ label: "owner_position" }));
   });
 
+  it("records a scheduled check's receipt only when the pool's action changes", async () => {
+    const first = await runAgentCycle({ poolAddresses: [SOL_USDC.address], onlyChanges: true }, store);
+    expect(first.receipts).toMatchObject([{ action: { kind: "open" } }]);
+    const again = await runAgentCycle({ poolAddresses: [SOL_USDC.address], onlyChanges: true }, store);
+    expect(again).toMatchObject({ evaluated: 1, errors: [], receipts: [] });
+    expect(store.readReceipts()).toHaveLength(1);
+    expect((await (await getPositionsResponse()).json()).updatedAt).toBe(again.finishedAt);
+  });
+
   it("reports an owner RPC failure and falls back to configured position keys", async () => {
     const owner = Keypair.generate().publicKey;
     const configured = Keypair.generate().publicKey;

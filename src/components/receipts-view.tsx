@@ -203,7 +203,7 @@ export function ReceiptsView({
           Activity
         </h1>
         <p className="num m-0 text-[15px] text-ink-soft">
-          Proposals from manual pool checks and the data behind them.
+          Proposals from hourly and on-demand pool checks, and the data behind them.
         </p>
       </div>
 

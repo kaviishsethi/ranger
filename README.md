@@ -15,6 +15,10 @@ Built for the AI Agents track of [Long Tail: a CoinGecko API Hackathon on Solana
 
 🌐 **Live app: [ranger-production-52ee12f1.up.railway.app](https://ranger-production-52ee12f1.up.railway.app)** on live CoinGecko data. Anyone can browse every tab and deposit from Phantom; starting asset plans, tracked-pool checks and policy changes need the owner token.
 
+| Pools | Activity: every decision with its evidence | Backtests |
+| --- | --- | --- |
+| [![Pools: live Meteora pools with price, fee APR, TVL, the agent's range and signal](docs/screenshots/pools.jpg)](docs/screenshots/pools.jpg) | [![Activity: a proposal with the CoinGecko, Meteora and Jupiter data behind it](docs/screenshots/activity.jpg)](docs/screenshots/activity.jpg) | [![Backtests: Ranger against a 50/50 hold and a static range](docs/screenshots/backtests.jpg)](docs/screenshots/backtests.jpg) |
+
 ## The problem
 
 Concentrated liquidity earns only while the price stays inside your range. On Meteora DLMM, a position that drifts out of range earns nothing and slowly turns into the losing side of the pair.
@@ -75,7 +79,7 @@ npm run strategist:run -- --mode=live  # live LLM research
 - `STRATEGIST_OWNER_TOKEN` to protect owner actions.
 - `OPENCODE_GO_API_KEY` for the AI strategist.
 
-Railway waits for `GET /api/health` before switching a deploy live. Each client is limited to 120 API requests a minute ([`src/proxy.ts`](src/proxy.ts)), pages refuse to be framed, and server errors are logged with RPC keys redacted. Tracked pools refresh only when the owner runs **Check 11 pools**. Fee APRs refresh every five minutes.
+Railway waits for `GET /api/health` before switching a deploy live. Each client is limited to 120 API requests a minute ([`src/proxy.ts`](src/proxy.ts)), pages refuse to be framed, and server errors are logged with RPC keys redacted. The server re-checks the 11 tracked pools every hour, matching CoinGecko's hourly bars, and records a proposal in Activity only when a pool's action changes. **Check 11 pools** runs one on demand. Fee APRs refresh every five minutes.
 
 ## Deposit and let Ranger manage it
 
